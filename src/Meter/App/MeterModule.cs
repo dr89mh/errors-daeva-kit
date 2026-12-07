@@ -119,6 +119,7 @@ internal sealed class MeterModule : IKitModule
             _history = new History(host.Live ? AppPaths.History : null);
             Engine.FightEnded += f => _history.Add(f);
             Engine.RunFinished += r => _history.Add(r);
+            Engine.TestFinished += TestFinished;
             if (host.Live)
             {
                 _names = new NameCache(AppPaths.Names);
@@ -130,6 +131,7 @@ internal sealed class MeterModule : IKitModule
                 Ping = () => Pipe.Ping.Ms,
                 BestKill = code => _history.BestKill(code)?.DurationMs,
                 BestRun = zone => _history.BestRun(zone)?.DurationMs,
+                TestBest = (seconds, cls) => _settings.TestBests.TryGetValue($"{seconds}/{cls}", out var best) ? best : null,
             };
             _icons = new SkillIcons(_settings.SkillIcons);
             _detail = new DetailForm(Engine, _settings, _icons);
@@ -239,6 +241,34 @@ internal sealed class MeterModule : IKitModule
             _settings.Hidden = !Meter.Visible;
         }
 
+        /// <summary>DPS test on a dummy (0 = cancel): the meter follows it.</summary>
+        private void StartTest(int seconds)
+        {
+            Engine.StartTest(seconds);
+            Meter.FightId = MeterEngine.Follow;
+            if (seconds > 0 && !Meter.Visible) ToggleMeter();
+            Meter.Refresh(force: true);
+        }
+
+        /// <summary>A finished DPS test: kept on screen (the next hits would start a new fight), a new best is saved.</summary>
+        private void TestFinished(int fight, int seconds, int cls, double dps)
+        {
+            void Apply()
+            {
+                var key = $"{seconds}/{cls}";
+                if (cls > 0 && dps > _settings.TestBests.GetValueOrDefault(key))
+                {
+                    _settings.TestBests[key] = dps;
+                    _settings.Save();
+                    Meter.NewBestFight = fight;
+                }
+                Meter.FightId = fight;
+                Meter.Refresh(force: true);
+            }
+            if (Meter.IsHandleCreated) Meter.BeginInvoke(Apply);
+            else Apply();
+        }
+
         private void NewFight()
         {
             Engine.Split();
@@ -340,6 +370,18 @@ internal sealed class MeterModule : IKitModule
             items.Add(Item(Meter.Visible ? L.T("Hide meter", "Meter ausblenden") : L.T("Show meter", "Meter anzeigen"), ToggleMeter,
                 keys: L.T("Ctrl+Alt+D", "Strg+Alt+D")));
             items.Add(Item(L.T("New fight", "Neuer Kampf"), NewFight, keys: L.T("Ctrl+Alt+N", "Strg+Alt+N")));
+            var test = new ToolStripMenuItem("DPS test on a dummy");
+            var armed = Engine.TestArmed;
+            foreach (var s in new[] { 60, 120 })
+                test.DropDownItems.Add(Item($"{s} seconds (starts with your first hit)", () => StartTest(s), armed == s));
+            test.DropDownItems.Add(Item("Cancel the test", () => StartTest(0)));
+            if (test.DropDown is ToolStripDropDownMenu testMenu)
+            {
+                testMenu.ShowImageMargin = false;
+                testMenu.ShowCheckMargin = true;
+            }
+            if (!forTray) test.DropDown.Renderer = renderer;
+            items.Add(test);
             items.Add(Item(L.T("Clear all fights", "Alle Kämpfe löschen"), () =>
             {
                 Engine.Reset();

@@ -8,6 +8,8 @@ public sealed record FightInfo(int Id, string Title, string Zone, long StartMs, 
 {
     /// <summary>NPC code of the boss (0: no boss), for records and history.</summary>
     public uint BossCode { get; init; }
+    /// <summary>DPS test on a dummy: its length in seconds (0 = a normal fight).</summary>
+    public int TestSeconds { get; init; }
     public uint ZoneId { get; init; }
 }
 
@@ -344,6 +346,37 @@ public sealed class MeterEngine(GameData data)
         lock (_gate) End();
     }
 
+    private int _testArmed;
+
+    /// <summary>A DPS test waiting for the user's first hit: its length in seconds, 0 = none.</summary>
+    public int TestArmed { get { lock (_gate) return _testArmed; } }
+
+    /// <summary>A finished DPS test: fight id, length in seconds, the user's class and DPS.</summary>
+    public event Action<int, int, int, double>? TestFinished;
+
+    /// <summary>
+    /// DPS test on a dummy: ends the running fight; the user's next hit starts a fight of exactly
+    /// <paramref name="seconds"/> seconds that counts only the user's damage (with the summons) and does not end
+    /// when the user pauses. 0 cancels a waiting or running test.
+    /// </summary>
+    public void StartTest(int seconds)
+    {
+        lock (_gate)
+        {
+            End();
+            _testArmed = Math.Max(0, seconds);
+        }
+    }
+
+    private void FinishTest(Fight f)
+    {
+        if (!f.Active) return;
+        f.LastMs = f.TestEndMs;
+        End();
+        if (f.Players.TryGetValue(_e.Self, out var me) && me.Damage > 0)
+            TestFinished?.Invoke(f.Id, f.TestSeconds, ClassOf(me), me.Damage / (double)f.TestSeconds);
+    }
+
     // ----- events -------------------------------------------------------------------------------------------------
 
     private void Kill(KillEvent k)
@@ -451,6 +484,24 @@ public sealed class MeterEngine(GameData data)
     private void Damage(uint src, HitEvent h, bool pvp)
     {
         var running = _cur is { Active: true } ? _cur : null;
+        if (running is { TestSeconds: > 0 } test && h.TimeMs >= test.TestEndMs)
+        {
+            FinishTest(test);
+            running = null;
+        }
+        if (running is { TestSeconds: > 0 } && src != _e.Self)
+        {
+            Count("ignored: not the user, dps test", h.Amount);
+            return;
+        }
+        if (_testArmed > 0 && src == _e.Self && _e.Self != 0)
+        {
+            // the first hit of a DPS test: a fight of its own
+            End();
+            running = Start(h.TimeMs);
+            running.TestSeconds = _testArmed;
+            _testArmed = 0;
+        }
         var known = running is not null && running.Enemies.ContainsKey(h.Target);
         if (!Counts(src) && !known)
         {
@@ -467,7 +518,7 @@ public sealed class MeterEngine(GameData data)
 
         var npc = _e.NpcOf(h.Target);
         var boss = npc is not null && data.IsBoss(npc.Code);
-        if (running is not null && boss && !known && !running.HasBoss && running.Players.Count > 0)
+        if (running is { TestSeconds: 0 } && boss && !known && !running.HasBoss && running.Players.Count > 0)
         {
             End(); // a boss always gets a fight of its own
             running = null;
@@ -854,6 +905,12 @@ public sealed class MeterEngine(GameData data)
     private void CheckEnd(long now)
     {
         if (_cur is not { Active: true } f) return;
+        if (f.TestSeconds > 0)
+        {
+            // a DPS test runs its full time, pauses included
+            if (now >= f.TestEndMs) FinishTest(f);
+            return;
+        }
         var bosses = f.Enemies.Values.Where(e => e.Boss).ToList();
         var done = bosses.Count > 0 ? bosses.All(e => e.Dead) : f.Enemies.Count > 0 && f.Enemies.Values.All(e => e.Dead);
         if (done && now - Math.Max(f.LastKillMs, f.LastMs) >= KillGraceMs) End();
@@ -1207,13 +1264,14 @@ public sealed class MeterEngine(GameData data)
             ?? (GameData.IsInstance(f.Zone) ? L.T("Instance ", "Instanz ") + f.Zone : L.T("Open world", "Offene Welt"));
         var title = f.Id == Total
             ? L.T("All fights", "Alle Kämpfe") + $" ({_fights.Count})"
+            : f.TestSeconds > 0 ? $"DPS test {f.TestSeconds} s"
             : f.Title(L.T("Fight ", "Kampf ") + f.Id);
         var bar = f.Id == Total ? null : BossOf(f);
         if (Streamer && f.Id != Total && !f.HasBoss && f.Enemies.Values.Any(e => e.Player))
             title = L.T("Enemy players", "Gegnerische Spieler");
         var boss = f.Id == Total ? null : f.Enemies.Values.Where(e => e.Boss && e.MaxHp > 0).MaxBy(e => e.Damage);
         return new FightInfo(f.Id, title, zone, f.StartMs, f.DurationMs(_now), f.Active, f.HasBoss, f.Players.Values.Sum(c => c.Damage),
-            bar?.Fraction, f.Players.Count, bar) { BossCode = boss?.Code ?? 0, ZoneId = f.Zone };
+            bar?.Fraction, f.Players.Count, bar) { BossCode = boss?.Code ?? 0, ZoneId = f.Zone, TestSeconds = f.TestSeconds };
     }
 
     /// <summary>The boss of a fight: the living one the party hit hardest (else the one hit hardest), its HP and the time

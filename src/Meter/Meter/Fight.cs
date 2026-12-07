@@ -261,6 +261,9 @@ public sealed class Fight(int id, long startMs, uint zone)
     public long LastMs = startMs;
     public long LastKillMs;
     public bool Active = true;
+    /// <summary>DPS test on a dummy: its fixed length in seconds (0 = a normal fight).</summary>
+    public int TestSeconds;
+    public long TestEndMs => StartMs + TestSeconds * 1000L;
     public readonly Dictionary<uint, Combatant> Players = new();
     /// <summary>Players that so far only gave or had buffs: kept apart, so that they do not change who is counted (open
     /// world) or whose a summon is; they move to <see cref="Players"/> as soon as they count.</summary>
@@ -281,7 +284,11 @@ public sealed class Fight(int id, long startMs, uint zone)
 
     public bool HasBoss => Enemies.Values.Any(e => e.Boss);
 
-    public long DurationMs(long now) => Math.Max(1000, (Active ? Math.Max(now, LastMs) : LastMs) - StartMs);
+    public long DurationMs(long now)
+    {
+        var ms = Math.Max(1000, (Active ? Math.Max(now, LastMs) : LastMs) - StartMs);
+        return TestSeconds > 0 ? Math.Min(ms, TestSeconds * 1000L) : ms;
+    }
 
     public int Second(long t) => (int)Math.Clamp((t - StartMs) / 1000, 0, 36_000);
 

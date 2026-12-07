@@ -26,11 +26,15 @@ the skill icons from NCSOFT's official game data server (can be switched off).
 *Player names in the images are made up.*
 
 - **Meter:** a row per player with the class icon of the game and one colour per class, with DPS, total, share and
-  deaths. After each name the player's combat power (CP, e.g. 227.5k), as soon as the game has sent it: for other
-  players when they come into view, for you at the login or zone change (switch it off in the menu: **Combat power (CP)
-  after the names**). Your own row has a gold edge and a bold name. Tabs for damage, buffs, healing and damage taken. A click on
-  the fight title picks the fight: the current one, all fights together, or an earlier one (finished boss fights are
+  deaths. In front of the numbers each player's combat power (CP, e.g. 227.5k) in a small box, as soon as the game
+  has sent it: for other players when they come into view, for you at the login or zone change (switch it off in the
+  menu: **Combat power (CP) after the names**). Your own row has a gold edge and a bold name. Tabs for damage, buffs,
+  healing and damage taken. A click on the fight title picks the fight: the current one, all fights together, or an earlier one (finished boss fights are
   marked ✔ killed or ✖ with the HP left).
+- **DPS test on a dummy:** menu → **DPS test on a dummy** → 60 or 120 seconds. The test starts with your first hit,
+  counts only your own damage (with your summons) and runs exactly that long, pauses included. A bar under the title
+  shows the time left, then the result with your best for the class and length (**new PB ★** when you beat it). The
+  result stays on screen until you pick another fight; **Cancel the test** stops it.
 - **Boss bar:** the boss HP in % and as numbers, and **"kill in ≈ 2:02"**: the HP left divided by the party's damage on
   the boss over the last two minutes. On 15 recorded boss kills about half of the estimates were within ±25 % of the
   real time; it gets better the steadier the fight. Once you have killed the boss, the bar also shows your best kill

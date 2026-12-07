@@ -17,7 +17,7 @@ internal sealed class MeterForm : Form
     private readonly Func<string?> _status;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 250 };
     private FightView? _view;
-    private Font _fTitle = null!, _fText = null!, _fBold = null!, _fSmall = null!, _fIcon = null!;
+    private Font _fTitle = null!, _fText = null!, _fBold = null!, _fSmall = null!, _fIcon = null!, _fPower = null!;
     private float _k = 1;
     private int _scroll;
     private string? _hover;
@@ -69,6 +69,16 @@ internal sealed class MeterForm : Form
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Func<uint, long?>? BestRun { get; set; }
 
+    /// <summary>Best DPS of a DPS test by length in seconds and class.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<int, int, double?>? TestBest { get; set; }
+
+    /// <summary>The DPS test that just set a new best (shown as such).</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public int NewBestFight { get; set; }
+
+    private int _armed;
+
     private RunView? _run;
 
     /// <summary>The view on display (for copying a summary).</summary>
@@ -111,12 +121,13 @@ internal sealed class MeterForm : Form
     private void MakeFonts()
     {
         _k = (float)(Math.Clamp(_settings.Scale, 0.7, 2.0) * DeviceDpi / 96.0);
-        foreach (var f in new[] { _fTitle, _fText, _fBold, _fSmall, _fIcon }) f?.Dispose();
+        foreach (var f in new[] { _fTitle, _fText, _fBold, _fSmall, _fIcon, _fPower }) f?.Dispose();
         _fTitle = new Font("Segoe UI", 12.5f * _k, FontStyle.Bold, GraphicsUnit.Pixel);
         _fText = new Font("Segoe UI", 12.5f * _k, FontStyle.Regular, GraphicsUnit.Pixel);
         _fBold = new Font("Segoe UI", 12.5f * _k, FontStyle.Bold, GraphicsUnit.Pixel);
         _fSmall = new Font("Segoe UI", 11f * _k, FontStyle.Regular, GraphicsUnit.Pixel);
         _fIcon = new Font(Theme.IconFont, 11f * _k, FontStyle.Regular, GraphicsUnit.Pixel);
+        _fPower = new Font("Segoe UI Semibold", 10.5f * _k, FontStyle.Regular, GraphicsUnit.Pixel);
     }
 
     protected override CreateParams CreateParams
@@ -148,6 +159,7 @@ internal sealed class MeterForm : Form
     {
         if (!Visible && !force) return;
         _view = _engine.View(FightId, Mode);
+        _armed = _engine.TestArmed;
         if (FightId > 0 && _view is null) FightId = MeterEngine.Follow; // fight dropped by a reset
         _run = FightId == MeterEngine.Follow ? _engine.CurrentRun() : null;
         Invalidate();
@@ -159,10 +171,12 @@ internal sealed class MeterForm : Form
 
     private int HeaderH => K(28);
     private int TabsH => K(22);
-    private bool ShowBoss => _settings.BossBar && _view?.Info.BossBar is not null;
+    /// <summary>DPS test bar: waiting for the first hit, the countdown, or the result.</summary>
+    private bool ShowTest => _armed > 0 || _view?.Info.TestSeconds > 0;
+    private bool ShowBoss => !ShowTest && _settings.BossBar && _view?.Info.BossBar is not null;
     /// <summary>In a dungeon or raid between the bosses: the run bar instead of the boss bar.</summary>
     private bool ShowRun => _settings.BossBar && !ShowBoss && _run is not null && _view?.Info.Active != true;
-    private int BossH => ShowBoss || ShowRun ? K(20) : 0;
+    private int BossH => ShowTest || ShowBoss || ShowRun ? K(20) : 0;
     private int TabsTop => HeaderH + BossH;
     private int RowH => K(22);
     private int RowGap => Math.Max(1, K(2));
@@ -224,7 +238,8 @@ internal sealed class MeterForm : Form
         Theme.Setup(g);
         g.Clear(Theme.Back);
         PaintHeader(g);
-        if (ShowBoss) PaintBoss(g, _view!.Info.BossBar!);
+        if (ShowTest) PaintTest(g);
+        else if (ShowBoss) PaintBoss(g, _view!.Info.BossBar!);
         else if (ShowRun) PaintRun(g, _run!);
         PaintTabs(g);
         PaintRows(g);
@@ -327,6 +342,50 @@ internal sealed class MeterForm : Form
                 Theme.Left);
     }
 
+    /// <summary>DPS test bar: waiting for the first hit, then the time left filling up, then the result with the best.</summary>
+    private void PaintTest(Graphics g)
+    {
+        var r = new Rectangle(0, HeaderH, ClientSize.Width, BossH);
+        var track = Rectangle.Inflate(r, -K(4), -Math.Max(1, K(2)));
+        using (var t = new SolidBrush(Theme.Panel)) g.FillRectangle(t, track);
+        var pad = Rectangle.Inflate(track, -K(6), 0);
+        var info = _view?.Info;
+        string left, right = "";
+        var me = _view?.Rows.FirstOrDefault(x => x.IsSelf);
+        var best = info is { TestSeconds: > 0 } && me is { Class: > 0 } ? TestBest?.Invoke(info.TestSeconds, me.Class) : null;
+        if (_armed > 0 && info is not { TestSeconds: > 0, Active: true })
+        {
+            // waiting: an accent frame
+            using var pen = new Pen(Theme.Accent, Math.Max(1, K(1)));
+            g.DrawRectangle(pen, track.X, track.Y, track.Width - 1, track.Height - 1);
+            left = $"DPS test {_armed} s";
+            right = "starts with your first hit";
+        }
+        else if (info is { Active: true })
+        {
+            var total = info.TestSeconds * 1000L;
+            using (var fill = new SolidBrush(Theme.Mix(Theme.Panel, Theme.Accent, 0.35)))
+                g.FillRectangle(fill, track.X, track.Y, (int)(track.Width * Math.Clamp(info.DurationMs / (double)total, 0, 1)), track.Height);
+            left = $"DPS test  {Fmt.Duration(Math.Max(0, total - info.DurationMs))} left";
+            if (best is { } b) right = "PB " + Fmt.Compact(b);
+        }
+        else
+        {
+            var done = info!.DurationMs >= info.TestSeconds * 1000L;
+            var dps = info.Damage / (info.DurationMs / 1000.0);
+            using (var fill = new SolidBrush(Theme.Mix(Theme.Panel, done ? Theme.Live : Theme.Faint, 0.30)))
+                g.FillRectangle(fill, track);
+            left = done ? $"DPS test {info.TestSeconds} s  ✔" : $"DPS test {info.TestSeconds} s  (cancelled)";
+            right = Fmt.Compact(dps) + " DPS";
+            if (done && NewBestFight == info.Id) right += "  ·  new PB ★";
+            else if (best is { } b) right += "  ·  PB " + Fmt.Compact(b);
+        }
+        var leftW = TextRenderer.MeasureText(left, _fBold).Width;
+        Theme.StrShadow(g, left, _fBold, new Rectangle(pad.X, pad.Y, leftW + K(4), pad.Height), Theme.Text, Theme.Left);
+        Theme.StrShadow(g, right, _fSmall, new Rectangle(pad.X + leftW + K(8), pad.Y, Math.Max(10, pad.Width - leftW - K(8)), pad.Height),
+            Theme.Text, Theme.Right);
+    }
+
     /// <summary>Run bar: time since entering the dungeon, bosses killed of all, the best complete run.</summary>
     private void PaintRun(Graphics g, RunView run)
     {
@@ -404,6 +463,9 @@ internal sealed class MeterForm : Form
         var colShare = K(42);
         var colTotal = showTotal ? K(52) : 0;
         var colRate = K(52);
+        // combat power: a column of small boxes in front of the numbers, so the values line up
+        var showPower = _settings.ShowPower && rows.Any(x => x.Power > 0);
+        var powerW = showPower ? TextRenderer.MeasureText("888.8k", _fPower).Width + K(8) : 0;
         var state = g.Save();
         g.SetClip(area);
         for (var i = _scroll; i < rows.Count && i < _scroll + VisibleRows + 1; i++)
@@ -428,21 +490,24 @@ internal sealed class MeterForm : Form
             ClassIcons.Badge(g, row.Class, new Rectangle(tx, r.Y + (r.Height - iconH) / 2, iconH, iconH), K(4));
             tx += iconH + K(5);
             var numbersW = colRate + colTotal + colShare + K(6);
-            var nameRect = new Rectangle(tx, r.Y, Math.Max(10, r.Right - numbersW - tx), r.Height);
+            var powerSpace = showPower ? powerW + K(6) : 0;
+            var nameRect = new Rectangle(tx, r.Y, Math.Max(10, r.Right - numbersW - powerSpace - tx), r.Height);
             var nameFont = row.IsSelf ? _fBold : _fText;
             Theme.StrShadow(g, row.Name, nameFont, nameRect, Theme.Text, Theme.Left);
             var nameW = Math.Min(nameRect.Width, TextRenderer.MeasureText(row.Name, nameFont).Width);
-            if (row.Power > 0 && _settings.ShowPower)
+            if (showPower && row.Power > 0)
             {
-                // combat power: small and dim right after the name, if it fits
-                var cp = Fmt.Power(row.Power);
-                var cpW = TextRenderer.MeasureText(cp, _fSmall).Width;
-                if (nameW + cpW < nameRect.Width)
+                var bh = r.Height - K(6);
+                var box = new Rectangle(r.Right - numbersW - powerW, r.Y + (r.Height - bh) / 2, powerW, bh);
+                var smooth = g.SmoothingMode;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using (var path = Theme.Rounded(box, K(3)))
                 {
-                    Theme.StrShadow(g, cp, _fSmall, new Rectangle(nameRect.X + nameW, r.Y, cpW + K(2), r.Height),
-                        Theme.Alpha(Theme.Text, 150), Theme.Left);
-                    nameW += cpW;
+                    using (var fill = new SolidBrush(Color.FromArgb(150, 12, 13, 18))) g.FillPath(fill, path);
+                    using (var pen = new Pen(Color.FromArgb(110, 255, 255, 255), Math.Max(1f, K(1)))) g.DrawPath(pen, path);
                 }
+                g.SmoothingMode = smooth;
+                Theme.Str(g, Fmt.Power(row.Power), _fPower, box, Color.FromArgb(235, 238, 242), Theme.Center);
             }
             if (row.Deaths > 0)
             {
@@ -647,7 +712,7 @@ internal sealed class MeterForm : Form
         if (disposing)
         {
             _timer.Dispose();
-            foreach (var f in new[] { _fTitle, _fText, _fBold, _fSmall, _fIcon }) f?.Dispose();
+            foreach (var f in new[] { _fTitle, _fText, _fBold, _fSmall, _fIcon, _fPower }) f?.Dispose();
         }
         base.Dispose(disposing);
     }

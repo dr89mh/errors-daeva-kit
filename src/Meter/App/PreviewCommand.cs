@@ -16,6 +16,7 @@ public static class PreviewCommand
         var fightId = 0;
         var at = 0;
         var anonymous = false;
+        var test = 0;
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] is "--anonym" or "--anonymous") anonymous = true;
@@ -24,6 +25,7 @@ public static class PreviewCommand
             else if (args[i] == "--out" && i + 1 < args.Length) outDir = args[++i];
             else if (args[i] == "--buffer" && i + 1 < args.Length) buffer = args[++i];
             else if (args[i] is "--bei" or "--at" && i + 1 < args.Length) at = int.Parse(args[++i]);
+            else if (args[i] == "--test" && i + 1 < args.Length) test = int.Parse(args[++i]); // DPS test from the first own hit
             else file ??= args[i];
         }
         if (file is null || !File.Exists(file))
@@ -35,6 +37,7 @@ public static class PreviewCommand
         outDir ??= Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, "vorschau");
         Directory.CreateDirectory(outDir);
         var engine = new MeterEngine(GameData.Load()) { MaxFights = 10_000, MaxBossFights = 10_000 };
+        if (test > 0) engine.StartTest(test);
         using (var pipe = new Pipeline(engine, tickWithPackets: true))
             CaptureFileSource.ReadAll(file, raw => pipe.OnPacket(raw, "replay"));
         engine.Split();
@@ -56,6 +59,7 @@ public static class PreviewCommand
             // again, up to that moment of the fight
             var stop = fight.StartMs + at * 1000L;
             engine = new MeterEngine(GameData.Load()) { MaxFights = 10_000, MaxBossFights = 10_000 };
+            if (test > 0) engine.StartTest(test);
             using var cut = new CancellationTokenSource();
             using (var pipe = new Pipeline(engine, tickWithPackets: true))
                 CaptureFileSource.ReadAll(file, raw =>

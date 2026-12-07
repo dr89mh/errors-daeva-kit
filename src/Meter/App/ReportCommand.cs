@@ -16,6 +16,7 @@ public static class ReportCommand
         var ttk = false;
         var deaths = false;
         var minSeconds = 20;
+        var test = 0;
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--skills") skills = true;
@@ -24,6 +25,7 @@ public static class ReportCommand
             else if (args[i] == "--ttk") ttk = true;
             else if (args[i] is "--deaths" or "--tode") deaths = true;
             else if (args[i] == "--min" && i + 1 < args.Length && int.TryParse(args[++i], out var m)) minSeconds = m;
+            else if (args[i] == "--test" && i + 1 < args.Length && int.TryParse(args[++i], out var t)) test = t; // DPS test from the first own hit
             else files.Add(args[i]);
         }
         if (files.Count == 0)
@@ -37,6 +39,11 @@ public static class ReportCommand
         {
             if (!CaptureFiles.Readable(file, w)) continue;
             var engine = new MeterEngine(data) { MaxFights = 10_000, MaxBossFights = 10_000, Detailed = detailed };
+            if (test > 0)
+            {
+                engine.StartTest(test);
+                engine.TestFinished += (id, s, cls, dps) => w.WriteLine($"   DPS test finished: fight {id}, {s} s, class {ClassInfo.Tag(cls)}, {dps:#,0} DPS");
+            }
             using (var pipe = new Pipeline(engine, tickWithPackets: true))
             {
                 var started = DateTime.Now;
