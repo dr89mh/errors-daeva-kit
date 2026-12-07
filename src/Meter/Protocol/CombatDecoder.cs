@@ -15,7 +15,8 @@ public sealed record ZoneEvent(long TimeMs, uint Zone) : GameEvent(TimeMs);
 public sealed record SelfEvent(long TimeMs, uint Entity) : GameEvent(TimeMs);
 
 /// <summary><c>33 36</c> / <c>45 36</c>: a player's name (and faction when the record says so).</summary>
-public sealed record PlayerEvent(long TimeMs, uint Entity, string Name, PlayerFaction Faction) : GameEvent(TimeMs);
+/// <summary>A player came into view: name, faction and server (0 unknown).</summary>
+public sealed record PlayerEvent(long TimeMs, uint Entity, string Name, PlayerFaction Faction, ushort Server = 0) : GameEvent(TimeMs);
 /// <summary>Combat power of a player; entity 0 = the user (frame <c>56 36</c>).</summary>
 public sealed record PowerEvent(long TimeMs, uint Entity, long Power) : GameEvent(TimeMs);
 
@@ -248,7 +249,7 @@ public static class CombatDecoder
                     if (PlayerMessages.TryParseIdentity(b, self, out var who) && who.EntityId <= MaxEntity)
                     {
                         if (self) output.Add(new SelfEvent(t, who.EntityId));
-                        output.Add(new PlayerEvent(t, who.EntityId, who.Name, who.Faction));
+                        output.Add(new PlayerEvent(t, who.EntityId, who.Name, who.Faction, who.Server));
                         var power = self ? PowerMessages.OfSelf(b) : PowerMessages.OfPlayer(b);
                         if (power > 0) output.Add(new PowerEvent(t, who.EntityId, power));
                     }

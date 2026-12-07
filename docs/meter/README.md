@@ -29,7 +29,8 @@ the skill icons from NCSOFT's official game data server (can be switched off).
   deaths. In front of the numbers each player's combat power (CP, e.g. 227.5k) in a small box, as soon as the game
   has sent it: for other players when they come into view, for you at the login or zone change. The kit keeps it even
   while the meter is off, so a meter switched on later has it too; names and CP are also kept for 6 hours across
-  restarts (switch the box off in the menu: **Combat power (CP) after the names**). Your own row has a gold edge and a bold name. Tabs for damage, buffs,
+  restarts (switch the box off in the menu: **Combat power (CP) after the names**). After each name the player's server
+  as in the game, dimmed, e.g. `[PHE]` (menu: **Server after the names**; the detail window shows the full name). Your own row has a gold edge and a bold name. Tabs for damage, buffs,
   healing and damage taken. A click on the fight title picks the fight: the current one, all fights together, or an earlier one (finished boss fights are
   marked ✔ killed or ✖ with the HP left).
 - **DPS test on a dummy:** menu → **DPS test on a dummy** → 60 or 120 seconds. The test starts with your first hit,

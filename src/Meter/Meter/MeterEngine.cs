@@ -69,6 +69,8 @@ public sealed record RowView(uint Entity, string Name, int Class, bool IsSelf, l
 {
     /// <summary>Combat power, 0 = unknown.</summary>
     public long Power { get; init; }
+    /// <summary>The player's server, 0 = unknown.</summary>
+    public ushort Server { get; init; }
 }
 
 public sealed record FightView(FightInfo Info, Mode Mode, IReadOnlyList<RowView> Rows, long Total, double PerSec);
@@ -94,6 +96,8 @@ public sealed record DetailView(FightInfo Fight, Mode Mode, uint Entity, string 
     public IReadOnlyList<CastRow> CastRows { get; init; } = [];
     /// <summary>Combat power, 0 = unknown.</summary>
     public long Power { get; init; }
+    /// <summary>The player's server, 0 = unknown.</summary>
+    public ushort Server { get; init; }
     /// <summary>Death tab: the player's deaths, and their lines for the table.</summary>
     public IReadOnlyList<DeathView> DeathList { get; init; } = [];
     public IReadOnlyList<RecapRow> RecapRows { get; init; } = [];
@@ -229,16 +233,16 @@ public sealed class MeterEngine(GameData data)
     }
 
     /// <summary>Names the game told this run (for the name cache of the next start).</summary>
-    public List<(uint Entity, string Name, int Class, long Power)> NamedPlayers()
+    public List<(uint Entity, string Name, int Class, long Power, ushort Server)> NamedPlayers()
     {
         lock (_gate) return _e.NamedPlayers().ToList();
     }
 
     /// <summary>Names from the cache: used only for a player without a name of the same class.</summary>
-    public void PreloadNames(IEnumerable<(uint Entity, string Name, int Class, long Power)> names)
+    public void PreloadNames(IEnumerable<(uint Entity, string Name, int Class, long Power, ushort Server)> names)
     {
         lock (_gate)
-            foreach (var (entity, name, cls, power) in names) _e.Preload(entity, name, cls, power);
+            foreach (var (entity, name, cls, power, server) in names) _e.Preload(entity, name, cls, power, server);
     }
 
     public bool SelfKnown { get { lock (_gate) return _e.Self != 0; } }
@@ -271,7 +275,7 @@ public sealed class MeterEngine(GameData data)
                     _e.SetSelf(s.Entity);
                     break;
                 case PlayerEvent p:
-                    _e.Named(p.Entity, p.Name, p.Faction);
+                    _e.Named(p.Entity, p.Name, p.Faction, p.Server);
                     break;
                 case PowerEvent pw:
                     _e.SetPower(pw.Entity, pw.Power);
@@ -1016,6 +1020,7 @@ public sealed class MeterEngine(GameData data)
             {
                 DeathMarks = f.DeathLog.Where(d => d.Entity == c.Entity).Select(d => d.FightMs).ToList(),
                 Power = _e.Power(c.Entity),
+                Server = _e.Server(c.Entity),
             };
             return shown switch
             {
@@ -1117,7 +1122,7 @@ public sealed class MeterEngine(GameData data)
         var series = mode == Mode.Buffs ? c.SupportPerSecond : c.PerSecond[0];
         return new DetailView(info, mode, c.Entity, name, ClassOf(c), c.IsSelf, total, total / seconds, share, c.Damage, c.Healing,
             c.Taken, c.Deaths, Row(new SkillStats(0, false), "", 0, seconds), [], SeriesOf(series, info), view.Rows, rows, party,
-            c.Support, c.Buffed) { Power = _e.Power(c.Entity) };
+            c.Support, c.Buffed) { Power = _e.Power(c.Entity), Server = _e.Server(c.Entity) };
     }
 
     private sealed class EffectAcc(uint buff, EffectKind kind, string? from)
@@ -1249,7 +1254,7 @@ public sealed class MeterEngine(GameData data)
                 continue;
             }
             rows.Add(new RowView(c.Entity, NameOf(c), ClassOf(c), c.IsSelf, c.Value(mode), c.Value(mode) / seconds, share, c.Deaths)
-                { Power = _e.Power(c.Entity) });
+                { Power = _e.Power(c.Entity), Server = _e.Server(c.Entity) });
         }
         rows.Sort((a, b) => b.Value != a.Value ? b.Value.CompareTo(a.Value) : string.Compare(a.Name, b.Name, StringComparison.CurrentCulture));
         if (others > 0)

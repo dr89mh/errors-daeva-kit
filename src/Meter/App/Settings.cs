@@ -36,6 +36,8 @@ public sealed class Settings
     public Dictionary<string, double> TestBests { get; set; } = new();
     /// <summary>Combat power (CP) after each player's name.</summary>
     public bool ShowPower { get; set; } = true;
+    /// <summary>The server after each player's name, as in the game ("[PHE]").</summary>
+    public bool ShowServer { get; set; } = true;
     /// <summary>Streamer mode: other players as class and number ("Cleric 2"), the user as "You".</summary>
     public bool Streamer { get; set; }
     /// <summary>Ping to the game server in the meter title.</summary>

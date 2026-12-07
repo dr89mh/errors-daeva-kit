@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using CubeRadar.Core.Protocol;
 using DpsMeter.Meter;
 
 namespace DpsMeter.App;
@@ -465,6 +466,7 @@ internal sealed class DetailForm : Form
         {
             var parts = new List<string> { ClassInfo.Name(v.Class) };
             if (v.Power > 0) parts.Add("CP " + Fmt.Power(v.Power));
+            if (!_settings.Streamer && Servers.Name(v.Server) is { } server) parts.Add(server);
             parts.Add(v.Fight.Title);
             if (v.Fight.Zone.Length > 0) parts.Add(v.Fight.Zone);
             parts.Add(Fmt.Duration(v.Fight.DurationMs) + (v.Fight.Active ? L.T(" (running)", " (läuft)") : ""));

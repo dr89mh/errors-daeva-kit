@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using CubeRadar.Core.Protocol;
 using DpsMeter.Meter;
 
 namespace DpsMeter.App;
@@ -495,6 +496,18 @@ internal sealed class MeterForm : Form
             var nameFont = row.IsSelf ? _fBold : _fText;
             Theme.StrShadow(g, row.Name, nameFont, nameRect, Theme.Text, Theme.Left);
             var nameW = Math.Min(nameRect.Width, TextRenderer.MeasureText(row.Name, nameFont).Width);
+            // the server as in the game, dimmed: "Name [PHE]"
+            if (_settings.ShowServer && !_settings.Streamer && Servers.Short(row.Server) is { } server)
+            {
+                var tag = "[" + server + "]";
+                var tagW = TextRenderer.MeasureText(tag, _fPower).Width;
+                if (nameW + tagW < nameRect.Width)
+                {
+                    Theme.StrShadow(g, tag, _fPower, new Rectangle(nameRect.X + nameW - K(2), r.Y, tagW + K(2), r.Height),
+                        Theme.Alpha(Theme.Text, 150), Theme.Left);
+                    nameW += tagW - K(2);
+                }
+            }
             if (showPower && row.Power > 0)
             {
                 var bh = r.Height - K(6);

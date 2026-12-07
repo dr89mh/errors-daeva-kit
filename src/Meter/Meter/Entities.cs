@@ -15,6 +15,8 @@ public sealed class Entities
         public PlayerFaction Faction;
         /// <summary>Combat power, 0 = not seen yet.</summary>
         public long Power;
+        /// <summary>The character's server (CubeRadar.Core.Protocol.Servers), 0 = unknown.</summary>
+        public ushort Server;
     }
 
     public sealed class Npc
@@ -94,15 +96,20 @@ public sealed class Entities
     }
 
     /// <summary>Combat power of a player, from the game or else from an earlier run (see <see cref="Preload"/>), 0 unknown.</summary>
-    public long Power(uint entity) => _players.TryGetValue(entity, out var p) ? p.Power > 0 ? p.Power : CachedPower(entity, p) : 0;
+    public long Power(uint entity) => _players.TryGetValue(entity, out var p) ? p.Power > 0 ? p.Power : CacheOf(entity, p)?.Power ?? 0 : 0;
 
-    public void Named(uint entity, string name, PlayerFaction faction)
+    /// <summary>The server of a player, from the game or else from an earlier run, 0 unknown.</summary>
+    public ushort Server(uint entity) =>
+        !_players.TryGetValue(entity, out var p) ? (ushort)0 : p.Server > 0 ? p.Server : CacheOf(entity, p)?.Server ?? (ushort)0;
+
+    public void Named(uint entity, string name, PlayerFaction faction, ushort server = 0)
     {
         if (name.Length == 0 || name.All(char.IsDigit)) return;
         var p = PlayerOf(entity);
-        if (p.Name is not null && p.Name != name) (p.Class, p.Power) = (0, 0); // id taken over by another character
+        if (p.Name is not null && p.Name != name) (p.Class, p.Power, p.Server) = (0, 0, 0); // id taken over by another character
         p.Name = name;
         if (faction != PlayerFaction.Unknown) p.Faction = faction;
+        if (server != 0) p.Server = server;
         _byName[name] = entity;
         _npcs.Remove(entity);
         _summons.Remove(entity);
@@ -193,17 +200,16 @@ public sealed class Entities
     /// <summary>Names and combat power from an earlier run of the meter (the game sends them only when a player comes into
     /// view): the name for a player without one whose class is the cached one, unless that name is on another id now; the
     /// power for a player without one who is the cached character.</summary>
-    private readonly Dictionary<uint, (string Name, int Class, long Power)> _cache = new();
+    private readonly Dictionary<uint, (string Name, int Class, long Power, ushort Server)> _cache = new();
 
-    public void Preload(uint entity, string name, int cls, long power = 0)
+    public void Preload(uint entity, string name, int cls, long power = 0, ushort server = 0)
     {
-        if (name.Length > 0 && cls > 0) _cache[entity] = (name, cls, power);
+        if (name.Length > 0 && cls > 0) _cache[entity] = (name, cls, power, server);
     }
 
-    private long CachedPower(uint entity, Player p) =>
-        _cache.TryGetValue(entity, out var c) && c.Power > 0 && (p.Name is { } name ? name == c.Name : Cached(entity, p) is not null)
-            ? c.Power
-            : 0;
+    /// <summary>The cached entry of a player when it is the same character: same name, or no name yet and the cached name fits.</summary>
+    private (string Name, int Class, long Power, ushort Server)? CacheOf(uint entity, Player p) =>
+        _cache.TryGetValue(entity, out var c) && (p.Name is { } name ? name == c.Name : Cached(entity, p) is not null) ? c : null;
 
     private string? Cached(uint entity, Player p)
     {
@@ -212,9 +218,9 @@ public sealed class Entities
     }
 
     /// <summary>Players with a name from the game (not from the cache) and their combat power, for the next start.</summary>
-    public IEnumerable<(uint Entity, string Name, int Class, long Power)> NamedPlayers() =>
+    public IEnumerable<(uint Entity, string Name, int Class, long Power, ushort Server)> NamedPlayers() =>
         _players.Where(kv => kv.Value is { Name: not null, Class: > 0 } && IsPlayer(kv.Key))
-            .Select(kv => (kv.Key, kv.Value.Name!, kv.Value.Class, Power(kv.Key)));
+            .Select(kv => (kv.Key, kv.Value.Name!, kv.Value.Class, Power(kv.Key), Server(kv.Key)));
 
     public int Class(uint entity) => _players.TryGetValue(entity, out var p) ? p.Class : 0;
 

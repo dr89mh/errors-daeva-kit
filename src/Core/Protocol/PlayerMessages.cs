@@ -6,9 +6,10 @@ public enum PlayerFaction { Unknown, Elyos, Asmodian }
 
 /// <summary>A named player. <see cref="PcId"/> is the raw u32 after the name (0 when cut off). <see cref="Faction"/> stays
 /// <see cref="PlayerFaction.Unknown"/> unless pcId, race and gender agree; <see cref="RankCode"/> is null unless the
-/// observed tail matches exactly, and <see cref="RankName"/> is only set for codes matched to the rank shown in-game.</summary>
+/// observed tail matches exactly, and <see cref="RankName"/> is only set for codes matched to the rank shown in-game.
+/// <see cref="Server"/> is the character's server (see <see cref="Servers"/>), 0 unknown.</summary>
 public readonly record struct PlayerIdentity(uint EntityId, string Name, uint PcId, PlayerFaction Faction, uint? RankCode,
-    string? RankName);
+    string? RankName, ushort Server = 0);
 
 /// <summary>
 /// Passive decoders for player records (Global, docs/FINDINGS.md O6–O9). The name prefix is verified on real records
@@ -16,6 +17,8 @@ public readonly record struct PlayerIdentity(uint EntityId, string Name, uint Pc
 /// <code>
 /// identity  id varint, mask1 u32, mask2 u8 (bit 0 set), name length u8 (1..36), name UTF-8, then
 ///   other   pcId u32, race u8, gender u8, …, [8 × 00, 21|26 f4 cb 1f, u32, rank u32, u32, 5 × 00, optional 00 (or 01 for tag 26)]
+///           somewhere later the character id: id u32 (≠ 0), 00 00, server u16, then one byte and cd 00 (the start of a
+///           value list); a legion entry before it has the same 8-byte form but is followed by the legion's name
 ///   self    server u16, pcId u32, race u8, …
 /// position  id varint, absolute: 2 bytes | else: flags u8, [u8 if flags &amp; 1]; then x y z f32
 /// removed   id varint, ≥ 2 bytes (meaning unknown)
@@ -42,23 +45,43 @@ public static class PlayerMessages
         o += n;
 
         uint pcId = 0;
+        ushort home = 0;
         var faction = PlayerFaction.Unknown;
         uint? rank = null;
         if (isSelf)
         {
             // The server id only has to be plausible; its band is not used to tell the faction. No rank for the own player.
             if (Wire.TryU16(body, ref o, out var server) && Wire.TryU32(body, ref o, out pcId) &&
-                Wire.TryU8(body, ref o, out var race) && server is >= 1000 and <= 2999)
+                Wire.TryU8(body, ref o, out var race) && Servers.Plausible(server))
+            {
                 faction = Faction(pcId, race, gender: null);
+                home = server;
+            }
         }
         else if (Wire.TryU32(body, ref o, out pcId) && Wire.TryU8(body, ref o, out var race) &&
                  Wire.TryU8(body, ref o, out var gender))
         {
             faction = Faction(pcId, race, gender);
             rank = RankTail(body[o..]);
+            home = ServerOf(body[o..]);
         }
-        identity = new PlayerIdentity(id, name, pcId, faction, rank, RankName(rank));
+        identity = new PlayerIdentity(id, name, pcId, faction, rank, RankName(rank), home);
         return true;
+    }
+
+    /// <summary>The server in the character id of another player's record (see the layout above), 0 when there is none.
+    /// Checked on 636 records of 5 captures: exactly one match in 632, and for all 346 party members the id and server of
+    /// the party list.</summary>
+    internal static ushort ServerOf(ReadOnlySpan<byte> rest)
+    {
+        for (var k = 0; k + 11 <= rest.Length; k++)
+        {
+            if (rest[k + 9] != 0xCD || rest[k + 10] != 0 || rest[k + 4] != 0 || rest[k + 5] != 0) continue;
+            if (BinaryPrimitives.ReadUInt32LittleEndian(rest[k..]) == 0) continue;
+            var server = BinaryPrimitives.ReadUInt16LittleEndian(rest[(k + 6)..]);
+            if (Servers.Plausible(server)) return server;
+        }
+        return 0;
     }
 
     /// <param name="absolute">2 bytes before x y z; otherwise a flags byte, plus one more byte when bit 0 is set.</param>

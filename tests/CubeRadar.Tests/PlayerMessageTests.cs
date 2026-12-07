@@ -157,6 +157,34 @@ public class PlayerMessageTests
         Assert.Equal(expected, p.Faction);
     }
 
+    /// <summary>The character id as it is in another player's record: id u32, 00 00, server u16, one byte, then the value
+    /// list starting with cd 00.</summary>
+    private static byte[] CharacterId(uint id, ushort server) =>
+        [.. U32(id), 0, 0, .. U16(server), 0x05, 0xCD, 0x00, .. U32(0x0977), 0xCE];
+
+    [Fact]
+    public void Other_player_server_is_the_one_of_the_character_id_not_the_legion()
+    {
+        // the legion entry has the same 8-byte form (on another server here) but the legion's name after it
+        byte[] legion = [.. U16(1320), .. U32(23), 0, 0, .. U16(1320), 5, .. Encoding.UTF8.GetBytes("Guild")];
+        var p = Parse(Other(11, 2, 1, [.. Synth.Body(12, 3), .. legion, .. Synth.Body(20, 5), 0x0E, 0x01,
+            .. CharacterId(157_942, 1313), .. new byte[6]]), false);
+        Assert.Equal("Xxxxx", p.Name);
+        Assert.Equal((ushort)1313, p.Server);
+        Assert.Equal("PHE", Servers.Short(p.Server));
+        Assert.Equal("Tiamat", Servers.Name(1320));
+        Assert.Null(Servers.Short(4322)); // an instance server, not a home server
+        // without the character id the server stays unknown, never the legion's
+        Assert.Equal((ushort)0, Parse(Other(11, 2, 1, [.. legion, .. Synth.Body(20, 5)]), false).Server);
+    }
+
+    [Fact]
+    public void Own_server_from_the_own_record_when_plausible()
+    {
+        Assert.Equal((ushort)1313, Parse(Self(1313, 5, 1), true).Server);
+        Assert.Equal((ushort)0, Parse(Self(3000, 5, 1), true).Server);
+    }
+
     [Fact]
     public void Truncated_metadata_keeps_the_name_but_no_faction()
     {

@@ -455,6 +455,12 @@ internal sealed class MeterModule : IKitModule
                 _settings.Save();
                 Meter.Refresh(force: true);
             }, _settings.ShowPower));
+            items.Add(Item("Server after the names ([PHE])", () =>
+            {
+                _settings.ShowServer = !_settings.ShowServer;
+                _settings.Save();
+                Meter.Refresh(force: true);
+            }, _settings.ShowServer));
             items.Add(Item(L.T("Streamer mode (no player names)", "Streamer-Modus (keine Spielernamen)"), () =>
             {
                 _settings.Streamer = !_settings.Streamer;
