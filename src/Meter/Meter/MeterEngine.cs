@@ -229,16 +229,16 @@ public sealed class MeterEngine(GameData data)
     }
 
     /// <summary>Names the game told this run (for the name cache of the next start).</summary>
-    public List<(uint Entity, string Name, int Class)> NamedPlayers()
+    public List<(uint Entity, string Name, int Class, long Power)> NamedPlayers()
     {
         lock (_gate) return _e.NamedPlayers().ToList();
     }
 
     /// <summary>Names from the cache: used only for a player without a name of the same class.</summary>
-    public void PreloadNames(IEnumerable<(uint Entity, string Name, int Class)> names)
+    public void PreloadNames(IEnumerable<(uint Entity, string Name, int Class, long Power)> names)
     {
         lock (_gate)
-            foreach (var (entity, name, cls) in names) _e.Preload(entity, name, cls);
+            foreach (var (entity, name, cls, power) in names) _e.Preload(entity, name, cls, power);
     }
 
     public bool SelfKnown { get { lock (_gate) return _e.Self != 0; } }

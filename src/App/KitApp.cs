@@ -143,6 +143,7 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         _session.Tap = (GameFlow flow, in FrameMeta meta, ReadOnlySpan<byte> body) =>
         {
             var kind = Op.KindOf(meta.Opcode);
+            if (kind is Frame.SelfInfo or Frame.CombatPower or Frame.PlayerInfo) Keep(kind, meta.Opcode, body, flow.TimeMs);
             if (kind is Frame.SelfInfo or Frame.CombatPower)
             {
                 OnCharacter(kind, body);
@@ -388,6 +389,53 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         _counters.OnSelf(who.Name, _clock.Now());
     }
 
+    // ----- frames for modules switched on later (names and CP come only at a zone change) ------------------------------
+
+    private readonly object _keptGate = new();
+    private readonly Dictionary<uint, KitFrame> _keptPlayers = new();
+    private KitFrame? _keptSelf, _keptPower;
+    private const int MaxKeptPlayers = 1500;
+
+    private void Keep(Frame kind, ushort opcode, ReadOnlySpan<byte> body, long timeMs)
+    {
+        uint entity = 0;
+        if (kind == Frame.PlayerInfo)
+        {
+            if (!PlayerMessages.TryParseIdentity(body, isSelf: false, out var who)) return;
+            entity = who.EntityId;
+        }
+        var frame = new KitFrame(opcode, body.ToArray(), timeMs);
+        lock (_keptGate)
+        {
+            switch (kind)
+            {
+                case Frame.SelfInfo:
+                    _keptSelf = frame;
+                    break;
+                case Frame.CombatPower:
+                    _keptPower = frame;
+                    break;
+                default:
+                    _keptPlayers[entity] = frame; // the newest info of an id (an id can go to another character)
+                    if (_keptPlayers.Count > MaxKeptPlayers)
+                        foreach (var old in _keptPlayers.OrderBy(kv => kv.Value.TimeMs).Take(_keptPlayers.Count - MaxKeptPlayers).ToList())
+                            _keptPlayers.Remove(old.Key);
+                    break;
+            }
+        }
+    }
+
+    public IReadOnlyList<KitFrame> CatchUp()
+    {
+        lock (_keptGate)
+        {
+            var all = _keptPlayers.Values.ToList();
+            if (_keptSelf is { } self) all.Add(self);
+            if (_keptPower is { } power) all.Add(power);
+            return all.OrderBy(f => f.TimeMs).ToList();
+        }
+    }
+
     /// <summary>The game's counters (entries, tickets, Odyle energy) of the character logged in.</summary>
     private readonly CounterTracker _counters = new();
 
@@ -516,14 +564,7 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         FillBarMenu(bar.DropDownItems);
         _menu.Items.Add(bar);
         _menu.Items.Add(Item("Start with Windows", () => SetAutostart(!Autostart), Autostart));
-        if (_updater is not null)
-        {
-            _menu.Items.Add(Item("Automatic updates", () => SetAutoUpdate(!_settings.AutoUpdate),
-                _settings.AutoUpdate));
-            _menu.Items.Add(Item(_updater.Available is { } r
-                ? $"Install update {r.Version.ToString(3)} now"
-                : "Check for updates", UpdateClicked));
-        }
+        FillUpdateMenu(_menu.Items);
         _menu.Items.Add(Item("Report a problem …", () => ReportProblem()));
         _menu.Items.Add(Item("Exit", ExitThread));
         // the submenus get the dark look as well
@@ -601,6 +642,20 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         _updater.Failed += reason => Notify("Update failed", reason, ToolTipIcon.Warning);
         _updater.Start();
     }
+
+    /// <summary>The update entries (tray menu, quick bar menu): "Install update x now" when one is there, else "Check for
+    /// updates", and the automatic updates.</summary>
+    public void FillUpdateMenu(ToolStripItemCollection items)
+    {
+        if (_updater is null) return;
+        items.Add(new ToolStripMenuItem(UpdateText, null, (_, _) => UpdateClicked()) { Font = _updater.Available is null ? null : BoldMenu });
+        items.Add(new ToolStripMenuItem("Automatic updates", null, (_, _) => SetAutoUpdate(!_settings.AutoUpdate)) { Checked = _settings.AutoUpdate });
+    }
+
+    private static readonly Font BoldMenu = Theme.Ui(9f, FontStyle.Bold);
+
+    /// <summary>What the update button says: the new version when one is there.</summary>
+    public string UpdateText => _updater?.Available is { } r ? $"Install update {r.Version.ToString(3)} now" : "Check for updates";
 
     public async void UpdateClicked()
     {

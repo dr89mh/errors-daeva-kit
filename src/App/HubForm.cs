@@ -135,7 +135,7 @@ internal sealed class HubForm : Form
         if (_kit.CanUpdate)
         {
             _footer.Controls.Add(Check("Automatic updates", _kit.AutoUpdate, _kit.SetAutoUpdate));
-            _footer.Controls.Add(Btn("Check for updates", (_, _) => _kit.UpdateClicked()));
+            _footer.Controls.Add(_update = Btn(_kit.UpdateText, (_, _) => _kit.UpdateClicked()));
         }
         _footer.Controls.Add(Btn("Folders ▾", (b, _) =>
         {
@@ -199,7 +199,18 @@ internal sealed class HubForm : Form
     }
 
     /// <summary>Once a second while the window is open.</summary>
-    public void RefreshStatus() => RefreshCards();
+    private Button? _update;
+
+    public void RefreshStatus()
+    {
+        RefreshCards();
+        // an update found in the background shows on the button
+        if (_update is { } b && b.Text != _kit.UpdateText)
+        {
+            b.Text = _kit.UpdateText;
+            b.ForeColor = _kit.UpdateText.StartsWith("Install", StringComparison.Ordinal) ? KitStyle.RedText : Theme.Text;
+        }
+    }
 
     protected override void OnHandleCreated(EventArgs e)
     {

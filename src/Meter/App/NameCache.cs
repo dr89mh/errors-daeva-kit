@@ -4,15 +4,16 @@ using DpsMeter.Meter;
 namespace DpsMeter.App;
 
 /// <summary>
-/// Player names across restarts of the meter: the game sends a name only when a player comes into view, so a meter started
-/// in the middle of a raid would show "Sorcerer #1234" until then. The ids stay the same while a character is logged in;
+/// Player names and combat power across restarts of the meter: the game sends them only when a player comes into view, so
+/// a meter started in the middle of a raid would show "Sorcerer #1234" without CP until then. The ids stay the same while a character is logged in;
 /// entries older than <see cref="MaxAge"/> are dropped. Only live (a replay has other ids). File: %APPDATA%\DpsMeter\namen.json.
 /// </summary>
 public sealed class NameCache
 {
     public static readonly TimeSpan MaxAge = TimeSpan.FromHours(6);
 
-    public sealed record Entry(uint Entity, string Name, int Class, long SeenMs);
+    /// <summary>A player as last seen; <paramref name="Power"/>: combat power, 0 unknown (files of older versions have none).</summary>
+    public sealed record Entry(uint Entity, string Name, int Class, long SeenMs, long Power = 0);
 
     private readonly Dictionary<uint, Entry> _entries = new();
     private readonly string _path;
@@ -32,13 +33,14 @@ public sealed class NameCache
 
     public int Count => _entries.Count;
 
-    public void Preload(MeterEngine engine) => engine.PreloadNames(_entries.Values.Select(e => (e.Entity, e.Name, e.Class)));
+    public void Preload(MeterEngine engine) => engine.PreloadNames(_entries.Values.Select(e => (e.Entity, e.Name, e.Class, e.Power)));
 
     /// <summary>Takes over the names of this run and writes the file.</summary>
     public void Save(MeterEngine engine)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        foreach (var (entity, name, cls) in engine.NamedPlayers()) _entries[entity] = new Entry(entity, name, cls, now);
+        foreach (var (entity, name, cls, power) in engine.NamedPlayers())
+            _entries[entity] = new Entry(entity, name, cls, now, power > 0 ? power : _entries.GetValueOrDefault(entity) is { } old && old.Name == name ? old.Power : 0);
         foreach (var old in _entries.Values.Where(e => now - e.SeenMs >= MaxAge.TotalMilliseconds).ToList()) _entries.Remove(old.Entity);
         try
         {

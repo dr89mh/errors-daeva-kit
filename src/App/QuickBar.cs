@@ -236,6 +236,9 @@ internal sealed class QuickBar : Form
                 _menu.Items.Add(new ToolStripSeparator());
                 _kit.FillBarMenu(_menu.Items);
                 _menu.Items.Add(new ToolStripSeparator());
+                _kit.FillUpdateMenu(_menu.Items);
+                _menu.Items.Add(new ToolStripMenuItem("Report a problem …", null, (_, _) => _kit.ReportProblem()));
+                _menu.Items.Add(new ToolStripSeparator());
                 _menu.Items.Add(new ToolStripMenuItem("Exit the kit", null, (_, _) => _kit.Exit()));
             }
             foreach (var item in _menu.Items.OfType<ToolStripMenuItem>().Where(i => i.HasDropDownItems))

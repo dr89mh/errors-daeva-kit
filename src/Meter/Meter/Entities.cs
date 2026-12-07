@@ -93,7 +93,8 @@ public sealed class Entities
         PlayerOf(entity).Power = power;
     }
 
-    public long Power(uint entity) => _players.TryGetValue(entity, out var p) ? p.Power : 0;
+    /// <summary>Combat power of a player, from the game or else from an earlier run (see <see cref="Preload"/>), 0 unknown.</summary>
+    public long Power(uint entity) => _players.TryGetValue(entity, out var p) ? p.Power > 0 ? p.Power : CachedPower(entity, p) : 0;
 
     public void Named(uint entity, string name, PlayerFaction faction)
     {
@@ -189,14 +190,20 @@ public sealed class Entities
 
     public string? Name(uint entity) => _players.TryGetValue(entity, out var p) ? p.Name ?? Cached(entity, p) : null;
 
-    /// <summary>Names from an earlier run of the meter (the game sends a player's name only when they come into view):
-    /// used for a player without a name whose class is the cached one, unless that name is on another id now.</summary>
-    private readonly Dictionary<uint, (string Name, int Class)> _cache = new();
+    /// <summary>Names and combat power from an earlier run of the meter (the game sends them only when a player comes into
+    /// view): the name for a player without one whose class is the cached one, unless that name is on another id now; the
+    /// power for a player without one who is the cached character.</summary>
+    private readonly Dictionary<uint, (string Name, int Class, long Power)> _cache = new();
 
-    public void Preload(uint entity, string name, int cls)
+    public void Preload(uint entity, string name, int cls, long power = 0)
     {
-        if (name.Length > 0 && cls > 0) _cache[entity] = (name, cls);
+        if (name.Length > 0 && cls > 0) _cache[entity] = (name, cls, power);
     }
+
+    private long CachedPower(uint entity, Player p) =>
+        _cache.TryGetValue(entity, out var c) && c.Power > 0 && (p.Name is { } name ? name == c.Name : Cached(entity, p) is not null)
+            ? c.Power
+            : 0;
 
     private string? Cached(uint entity, Player p)
     {
@@ -204,10 +211,10 @@ public sealed class Entities
         return _byName.TryGetValue(c.Name, out var other) && other != entity ? null : c.Name;
     }
 
-    /// <summary>Players with a name from the game (not from the cache), for the next start.</summary>
-    public IEnumerable<(uint Entity, string Name, int Class)> NamedPlayers() =>
+    /// <summary>Players with a name from the game (not from the cache) and their combat power, for the next start.</summary>
+    public IEnumerable<(uint Entity, string Name, int Class, long Power)> NamedPlayers() =>
         _players.Where(kv => kv.Value is { Name: not null, Class: > 0 } && IsPlayer(kv.Key))
-            .Select(kv => (kv.Key, kv.Value.Name!, kv.Value.Class));
+            .Select(kv => (kv.Key, kv.Value.Name!, kv.Value.Class, Power(kv.Key)));
 
     public int Class(uint entity) => _players.TryGetValue(entity, out var p) ? p.Class : 0;
 

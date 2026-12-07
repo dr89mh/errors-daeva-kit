@@ -5,6 +5,7 @@ using System.Text;
 using System.Windows.Forms;
 using DaevaKit.Kit;
 using DpsMeter.Meter;
+using DpsMeter.Protocol;
 using SharpPcap;
 
 namespace DpsMeter.App;
@@ -124,6 +125,15 @@ internal sealed class MeterModule : IKitModule
             {
                 _names = new NameCache(AppPaths.Names);
                 _names.Preload(Engine);
+            }
+            // what the game sent while the meter was off (own info, names and CP of the players come only at a zone
+            // change or when a player comes into view): the kit kept it
+            var missed = new List<GameEvent>();
+            foreach (var f in host.CatchUp())
+            {
+                missed.Clear();
+                CombatDecoder.Decode(f.Opcode, f.Body, f.TimeMs, missed);
+                foreach (var e in missed) Engine.OnEvent(e);
             }
 
             Meter = new MeterForm(Engine, _settings, EmptyText)

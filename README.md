@@ -102,7 +102,8 @@ rights (Windows asks).
 
 The kit looks for a new version at the start and every 6 hours. It installs it only when no fight is running and you
 are not in a dungeon or raid, then restarts. Switch this off with **Automatic updates** in the kit window; **Check for
-updates** does it by hand.
+updates** does it by hand. Both are also in the tray menu and in the quick bar's menu (right-click the logo); when an
+update is found, the button reads **Install update x.y.z now**.
 
 ## Where the data is
 
