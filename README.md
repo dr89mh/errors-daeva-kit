@@ -1,7 +1,7 @@
 # Errors Daeva Kit
 
-One program for the Aion 2 tools of the guild **Error**. It bundles a DPS meter, a raid announcer, a cube radar and a
-ping display. You switch every module on and off on its own; all of them read the game traffic through **one** shared
+One program for the Aion 2 tools of the guild **Error**. It bundles a DPS meter, a raid announcer, a cube radar, a
+character checklist and a ping display. You switch every module on and off on its own; all of them read the game traffic through **one** shared
 capture.
 
 ![The kit window](docs/kit.png)
@@ -13,9 +13,27 @@ capture.
 | **DPS meter** | Damage, healing, buffs and deaths of every player, boss HP with the time to kill, skill and rotation details, history with personal bests and a raid analysis with strengths and weaknesses ([details](docs/meter/README.md)) |
 | **Raid announcer** | Calls out boss attacks with voice and countdown bars (Ludra, Ketu, Rahu, dungeon bosses) and records raids for the analysis ([details](docs/ansager/README.md), [mods](docs/ansager/MODS.md)) |
 | **Cube radar** | Hidden cubes nearby on a mini radar with an arrow to the nearest one, plus enemy players with faction and PvP rank ([guide](docs/radar/GUIDE.md), [technical notes](docs/radar/TECHNICAL.md)) |
+| **Character checklist** | Your characters in a table, like a spreadsheet: checkmarks and counters that clear themselves at the daily and weekly reset, numbers and notes. The game fills in class, CP, Odyle energy, tickets and entries (see below) |
 | **Ping** | A small box with your ping to the game server, always on top |
 
-At the first start the DPS meter and the raid announcer are on, the radar and the ping are off.
+At the first start the DPS meter and the raid announcer are on, the other modules are off.
+
+### Character checklist
+
+![The character checklist (made-up characters)](docs/checklist.png)
+
+- The character you log in with is added by itself. Others you add with **+ Character**.
+- **Columns:** right-click a column title to rename, move or delete it, or to change its kind: checkmark or counter
+  (cleared daily or weekly), number, text, or **From the game**. Click a checkmark or a counter to change it
+  (right-click: one less).
+- **From the game:** the game sends its counters when you log in and when you enter an instance, then every change.
+  Known: Odyle energy (with the crafted bonus, e.g. `15 +2000`), Nightmare tickets, Shugo Festival and Dimensional
+  Invasion tickets (shared by all characters of the account) and Ascension trial entries. `≈` means grown since the game
+  last sent it (Odyle energy +15 every 3 hours, Nightmare tickets +2 a day). Red: full, so it does not grow any more, or
+  entries not used yet.
+- **Other dungeons:** run the dungeon, then right-click a column title → **From the game**. The counters that changed
+  last are at the top (e.g. `1 → 0, 3 min ago`); pick the one that matches.
+- Resets: daily at 07:00 UTC, weekly on Wednesday at 07:00 UTC.
 
 ## Install
 
@@ -90,7 +108,7 @@ updates** does it by hand.
 
 | Folder | Content |
 |---|---|
-| `%APPDATA%\DaevaKit` | the kit's settings (which modules are on, window and bar positions), `errors.log` |
+| `%APPDATA%\DaevaKit` | the kit's settings (which modules are on, window and bar positions), the character checklist (`characters.json`), `errors.log` |
 | `%APPDATA%\DpsMeter` | DPS meter: settings, history, personal bests, learned names, `errors.log` |
 | `%APPDATA%\RaidAnsager` | raid announcer: fight logs, captures, own mods, `errors.log` |
 | `%LOCALAPPDATA%\CubeRadar` | cube radar: settings, sightings (`radar.db`), recordings (deleted after the set number of days) |

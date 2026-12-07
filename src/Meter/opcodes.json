@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-07",
+  "version": "2026-12-07b",
   "comment": "Opcodes of the game frames the meter reads, as the two bytes on the wire. The meter loads this file from GitHub (if automatic updates are on) when its version is newer than the built-in one; %APPDATA%\\DpsMeter\\opcodes.json overrides both.",
   "opcodes": {
     "Zone": "01 40",
@@ -18,6 +18,8 @@
     "PartyHp": "1B 92",
     "ForceHp": "2B 96",
     "Pong": "03 36",
-    "CombatPower": "56 36"
+    "CombatPower": "56 36",
+    "Counters": "0B 61",
+    "Counter": "0C 61"
   }
 }

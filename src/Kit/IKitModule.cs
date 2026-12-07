@@ -45,6 +45,9 @@ public interface IKitModule
 
 public sealed record KitAction(string Label, Action Run);
 
+/// <summary>The character logged in: name, class id (11..19, 0 unknown) and combat power (0 unknown).</summary>
+public sealed record KitCharacter(string Name, int Class, long Power);
+
 /// <summary>What the kit offers the modules.</summary>
 public interface IKitHost
 {
@@ -71,6 +74,12 @@ public interface IKitHost
 
     /// <summary>Round trip to the game server in ms, NaN when unknown.</summary>
     double PingMs { get; }
+
+    /// <summary>The character logged in, once the game has sent it (at the login or a zone change), else null.</summary>
+    KitCharacter? Character { get; }
+    /// <summary>The game's counters of a character (entries left, tickets, Odyle energy …): the whole list at the log-in or
+    /// when entering an instance, then every change. Null until the game has sent any.</summary>
+    KitCounters? Counters { get; }
 
     /// <summary>The kit's "automatic updates": modules fetch data from the internet (e.g. new opcode tables) only while on.</summary>
     bool AutoUpdate { get; }

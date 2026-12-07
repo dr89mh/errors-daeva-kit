@@ -20,7 +20,7 @@ internal sealed class QuickBar : Form
 
     private static readonly Dictionary<string, string> Labels = new()
     {
-        ["meter"] = "DPS", ["ansager"] = "Announcer", ["radar"] = "Radar", ["ping"] = "Ping",
+        ["meter"] = "DPS", ["ansager"] = "Announcer", ["radar"] = "Radar", ["ping"] = "Ping", ["chars"] = "Chars",
     };
 
     private readonly KitApp _kit;

@@ -7,6 +7,22 @@ public static class ClassInfo
 {
     public const int Spirit = 10;
 
+    /// <summary>Class id from the job byte of a player record (first byte of its pcId; ranges as in ZDYoung0519/NOIA2,
+    /// checked on our captures), 0 if unknown.</summary>
+    public static int FromJob(int job) => job switch
+    {
+        >= 5 and <= 8 => 11,
+        >= 9 and <= 12 => 12,
+        >= 13 and <= 16 => 14,
+        >= 17 and <= 20 => 13,
+        >= 21 and <= 24 => 16,
+        >= 25 and <= 28 => 15,
+        >= 29 and <= 32 => 17,
+        >= 33 and <= 36 => 18,
+        >= 45 and <= 48 => 19,
+        _ => 0,
+    };
+
     public static string Name(int id) => id switch
     {
         11 => "Gladiator",

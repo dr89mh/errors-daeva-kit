@@ -51,6 +51,9 @@ internal static class Program
                 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
                 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
                 return CubeRadar.Cli.RadarCli.Run(args[1..]);
+            case "checklist-preview":
+                // development: the checklist window with made-up characters as a picture (nothing is saved)
+                return args.Length < 2 ? Usage() : ChecklistForm.Preview(args[1]);
             default:
                 return Usage();
         }

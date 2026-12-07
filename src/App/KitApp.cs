@@ -7,6 +7,7 @@ using CubeRadar.Core.Dump;
 using CubeRadar.Core.Protocol;
 using DaevaKit.Kit;
 using DpsMeter.App;
+using DpsMeter.Meter;
 using DpsMeter.Protocol;
 using Microsoft.Win32;
 using SharpPcap;
@@ -133,14 +134,26 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         _replay = replay;
         _ui.CreateControl();
         _clock = new ReplayClock(live: replay is null);
-        _modules = [new MeterModule(), new RaidAnsager.App.AnsagerModule(), new RadarModule(), new PingModule(settings)];
+        _modules = [new MeterModule(), new RaidAnsager.App.AnsagerModule(), new RadarModule(), new PingModule(settings),
+            new ChecklistModule()];
 
         // the kit's own look at the traffic: is the game connected, and the ping
         _session = new DumpSession(OpcodeBook.Empty, new DumpOptions { WriteHeartbeats = false }, jsonlPath: null);
         var pong = new List<GameEvent>();
         _session.Tap = (GameFlow flow, in FrameMeta meta, ReadOnlySpan<byte> body) =>
         {
-            if (Op.KindOf(meta.Opcode) != Frame.Pong || !Live) return;
+            var kind = Op.KindOf(meta.Opcode);
+            if (kind is Frame.SelfInfo or Frame.CombatPower)
+            {
+                OnCharacter(kind, body);
+                return;
+            }
+            if (kind is Frame.Counters or Frame.Counter)
+            {
+                _counters.OnFrame(kind == Frame.Counters, body, flow.TimeMs);
+                return;
+            }
+            if (kind != Frame.Pong || !Live) return;
             pong.Clear();
             CombatDecoder.Decode(meta.Opcode, body, flow.TimeMs, pong);
             foreach (var e in pong)
@@ -349,6 +362,36 @@ internal sealed class KitApp : ApplicationContext, IKitHost
     public bool Connected => _connected;
 
     public double PingMs => _ping.Ms;
+
+    private volatile KitCharacter? _character;
+    private long _ownPower;
+
+    public KitCharacter? Character => _character;
+
+    /// <summary>Own record (name, class from the job byte, CP) and own CP updates: who is logged in (capture thread).</summary>
+    private void OnCharacter(Frame kind, ReadOnlySpan<byte> body)
+    {
+        if (kind == Frame.CombatPower)
+        {
+            var cp = PowerMessages.OfPowerFrame(body);
+            if (cp <= 0) return;
+            _ownPower = cp;
+            if (_character is { } c) _character = c with { Power = cp };
+            return;
+        }
+        if (!PlayerMessages.TryParseIdentity(body, isSelf: true, out var who)) return;
+        var old = _character?.Name == who.Name ? _character : null;
+        var cls = ClassInfo.FromJob((int)(who.PcId & 0xFF));
+        var power = PowerMessages.OfSelf(body);
+        if (power <= 0) power = _ownPower > 0 ? _ownPower : old?.Power ?? 0;
+        _character = new KitCharacter(who.Name, cls > 0 ? cls : old?.Class ?? 0, power);
+        _counters.OnSelf(who.Name, _clock.Now());
+    }
+
+    /// <summary>The game's counters (entries, tickets, Odyle energy) of the character logged in.</summary>
+    private readonly CounterTracker _counters = new();
+
+    public KitCounters? Counters => _counters.Current;
 
     public bool CaptureProblem
     {

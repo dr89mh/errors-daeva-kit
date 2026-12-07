@@ -92,6 +92,8 @@ public enum Frame : byte
 {
     None, Zone, UserState, SelfInfo, PlayerInfo, Spawn, Cast, Hit, Dot, RemainHp, Kill, Buffs, Buff, BuffEnd,
     PartyHp, ForceHp, Pong, CombatPower,
+    /// <summary>The game's counters (entries, tickets, energy): all of them / one changed. Read by the kit, not the meter.</summary>
+    Counters, Counter,
 }
 
 /// <summary>Opcode of every frame (wire bytes "04 38" = 0x0438). Built in from <c>opcodes.json</c>; a newer table

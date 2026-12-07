@@ -1,0 +1,157 @@
+using System.Buffers.Binary;
+
+namespace DaevaKit.Kit;
+
+/// <summary>One of the game's counters (entries left, tickets, Odyle energy, time budgets) as the game sent it.
+/// <paramref name="Bonus"/> comes on top of the count (e.g. crafted Odyle energy); the times are in ms.</summary>
+public readonly record struct KitCounter(uint Id, long Count, long Bonus, long TimeMs, long BonusTimeMs);
+
+/// <summary>The counters of a character as last sent (<see cref="SeenMs"/>: unix ms of the last change).
+/// <see cref="Version"/> grows with every change.</summary>
+public sealed record KitCounters(string Character, IReadOnlyDictionary<uint, KitCounter> Values, long SeenMs, int Version);
+
+/// <summary>
+/// The game's counter frames, found in our own captures and checked against what the game showed at the same time:
+/// <list type="bullet">
+/// <item><c>0B 61</c>: all counters of the character, sent whenever a connection to a game server starts (log-in,
+/// entering an instance), shortly before the own info. The number of entries (varint), then the entries.</item>
+/// <item><c>0C 61</c>: one counter changed. A byte (1: an amount u32 follows at the end), the entry, the reason
+/// (1 refilled, 2 regenerated or reset, 3 used) and the amount.</item>
+/// </list>
+/// An entry: flags u8, the id u32, then by flag 0x01 a time u64 (ms), 0x02 a second time u64 (ms), 0x04 the count
+/// (varint), 0x08 the bonus (varint). A missing count or bonus is 0.
+/// </summary>
+public static class CounterFrames
+{
+    /// <summary>All counters from a <c>0B 61</c> frame; false (and nothing in <paramref name="into"/>) if it does not
+    /// read as one.</summary>
+    public static bool TryParseList(ReadOnlySpan<byte> b, List<KitCounter> into)
+    {
+        into.Clear();
+        var i = 0;
+        if (!Varint(b, ref i, out var n) || n is < 1 or > 4096) return false;
+        for (var k = 0; k < n; k++)
+        {
+            if (!Entry(b, ref i, out var c))
+            {
+                into.Clear();
+                return false;
+            }
+            into.Add(c);
+        }
+        return true;
+    }
+
+    /// <summary>The counter from a <c>0C 61</c> frame.</summary>
+    public static bool TryParseUpdate(ReadOnlySpan<byte> b, out KitCounter counter)
+    {
+        counter = default;
+        if (b.Length < 7 || b[0] > 1) return false;
+        var i = 1;
+        return Entry(b, ref i, out counter) && i < b.Length;
+    }
+
+    private static bool Entry(ReadOnlySpan<byte> b, ref int i, out KitCounter counter)
+    {
+        counter = default;
+        if (i + 5 > b.Length) return false;
+        var flags = b[i];
+        if ((flags & ~0x0F) != 0) return false;
+        var id = BinaryPrimitives.ReadUInt32LittleEndian(b[(i + 1)..]);
+        i += 5;
+        long time = 0, time2 = 0, count = 0, bonus = 0;
+        if ((flags & 0x01) != 0 && !Long(b, ref i, out time)) return false;
+        if ((flags & 0x02) != 0 && !Long(b, ref i, out time2)) return false;
+        if ((flags & 0x04) != 0 && !Varint(b, ref i, out count)) return false;
+        if ((flags & 0x08) != 0 && !Varint(b, ref i, out bonus)) return false;
+        counter = new KitCounter(id, count, bonus, time, time2);
+        return true;
+    }
+
+    private static bool Long(ReadOnlySpan<byte> b, ref int i, out long v)
+    {
+        v = 0;
+        if (i + 8 > b.Length) return false;
+        v = BinaryPrimitives.ReadInt64LittleEndian(b[i..]);
+        i += 8;
+        return true;
+    }
+
+    private static bool Varint(ReadOnlySpan<byte> b, ref int i, out long v)
+    {
+        v = 0;
+        for (var shift = 0; shift < 63; shift += 7)
+        {
+            if (i >= b.Length) return false;
+            var x = b[i++];
+            v |= (long)(x & 0x7F) << shift;
+            if (x < 0x80) return true;
+        }
+        return false;
+    }
+}
+
+/// <summary>
+/// Whose counters: a whole list comes just before the own info (log-in, a new server) and waits for it; a change goes to
+/// the character logged in. When the kit starts in the middle of the game, changes count from the first own info on.
+/// Frames come on the capture thread, <see cref="Current"/> is read on the UI thread.
+/// </summary>
+public sealed class CounterTracker
+{
+    private readonly object _gate = new();
+    private readonly List<KitCounter> _list = new();
+    private Dictionary<uint, KitCounter>? _pending;
+    private Dictionary<uint, KitCounter> _values = new();
+    private string? _owner;
+    private int _version;
+    private volatile KitCounters? _current;
+
+    /// <summary>The counters of the character logged in as last known, null before any.</summary>
+    public KitCounters? Current => _current;
+
+    /// <summary>A <c>0B 61</c> (<paramref name="whole"/>) or <c>0C 61</c> frame.</summary>
+    public void OnFrame(bool whole, ReadOnlySpan<byte> body, long nowMs)
+    {
+        lock (_gate)
+        {
+            if (whole)
+            {
+                if (CounterFrames.TryParseList(body, _list)) _pending = _list.ToDictionary(c => c.Id);
+                return;
+            }
+            if (!CounterFrames.TryParseUpdate(body, out var c)) return;
+            if (_pending is { } pending) pending[c.Id] = c;
+            else if (_owner is not null)
+            {
+                _values[c.Id] = c;
+                Publish(nowMs);
+            }
+        }
+    }
+
+    /// <summary>The own info: who is logged in.</summary>
+    public void OnSelf(string name, long nowMs)
+    {
+        if (name.Length == 0) return;
+        lock (_gate)
+        {
+            if (_pending is { } list)
+            {
+                _pending = null;
+                _values = list;
+                _owner = name;
+                Publish(nowMs);
+            }
+            else if (_owner != name)
+            {
+                _owner = name;
+                _values = new Dictionary<uint, KitCounter>();
+            }
+        }
+    }
+
+    private void Publish(long nowMs)
+    {
+        if (_owner is { } owner) _current = new KitCounters(owner, new Dictionary<uint, KitCounter>(_values), nowMs, ++_version);
+    }
+}
