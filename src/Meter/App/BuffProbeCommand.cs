@@ -49,6 +49,14 @@ public static class BuffProbeCommand
         string Who(uint id) => players.TryGetValue(id, out var n) ? $"P:{ClassInfo.Tag(cls.GetValueOrDefault(id))}"
             : npcs.TryGetValue(id, out var c) ? (data.IsBoss(c) ? "BOSS" : "NPC") : cls.ContainsKey(id) ? $"p?{ClassInfo.Tag(cls[id])}" : "?";
 
+        // --targets <effect id>: every landing of one effect with its target and caster
+        if (Array.IndexOf(args, "--targets") is var ti and >= 0 && uint.TryParse(args.ElementAtOrDefault(ti + 1), out var only))
+        {
+            foreach (var b in buffs.Where(b => b.Buff == only))
+                w.WriteLine($"{b.TimeMs,14} target {b.Target,8} {Who(b.Target),-8} caster {b.Caster,8} {Who(b.Caster),-8} dur {b.DurationMs}");
+            return 0;
+        }
+
         var groups = buffs.GroupBy(b => b.Buff).OrderByDescending(g => g.Count()).ToList();
         w.WriteLine($"distinct effect ids {groups.Count}");
         foreach (var g in groups.Take(int.TryParse(args.ElementAtOrDefault(1), out var top) ? top : 80))

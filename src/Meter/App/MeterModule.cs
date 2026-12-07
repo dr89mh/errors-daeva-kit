@@ -313,13 +313,17 @@ internal sealed class MeterModule : IKitModule
             sb.Append($"{v.Info.Title}");
             if (v.Info.Zone.Length > 0) sb.Append($" ({v.Info.Zone})");
             var buffs = v.Mode == Mode.Buffs;
+            var debuffs = v.Mode == Mode.Debuffs;
             sb.Append($" – {Fmt.Duration(v.Info.DurationMs)} – {MeterForm.ModeName(v.Mode)}" +
-                      (buffs ? L.T(" (party damage under their buffs)", " (Gruppenschaden unter ihren Buffs)") : $" {Fmt.Short(v.Total)}"));
+                      (buffs ? L.T(" (party damage under their buffs)", " (Gruppenschaden unter ihren Buffs)")
+                          : debuffs ? L.T(" (uptime on the boss)", " (Uptime am Boss)") : $" {Fmt.Short(v.Total)}"));
             if (v.Info.BossBar is { } boss) sb.Append(boss.Dead ? " – ✔" : $" – {L.T("boss", "Boss")} {Fmt.Pct(boss.Fraction)}");
             sb.AppendLine();
             var i = 0;
             foreach (var r in v.Rows.Take(12))
-                sb.AppendLine(buffs
+                sb.AppendLine(debuffs
+                    ? $"{++i}. {r.Name} ({ClassInfo.Tag(r.Class)}) {Fmt.Pct(r.Share)}"
+                    : buffs
                     ? $"{++i}. {r.Name} ({ClassInfo.Tag(r.Class)}) {Fmt.Pct(r.Share)} · {Fmt.Short(r.Value)}"
                     : $"{++i}. {r.Name} ({ClassInfo.Tag(r.Class)}) {Fmt.Short(r.PerSec)}/s · {Fmt.Short(r.Value)} · {Fmt.Pct(r.Share)}");
             try

@@ -216,13 +216,14 @@ internal sealed class MeterForm : Form
         new(K(4), RowsArea.Top + (index - _scroll) * (RowH + RowGap), ClientSize.Width - K(8), RowH);
 
     /// <summary>The tabs of the meter, in this order.</summary>
-    public static readonly Mode[] MeterModes = [Mode.Damage, Mode.Buffs, Mode.Healing, Mode.Taken];
+    public static readonly Mode[] MeterModes = [Mode.Damage, Mode.Buffs, Mode.Debuffs, Mode.Healing, Mode.Taken];
 
     public static string ModeName(Mode m) => m switch
     {
         Mode.Damage => L.T("Damage", "Schaden"),
         Mode.Healing => L.T("Healing", "Heilung"),
         Mode.Buffs => "Buffs",
+        Mode.Debuffs => "Debuffs",
         Mode.BuffsReceived => L.T("Buffs received", "Buffs erhalten"),
         Mode.Rotation => "Rotation",
         Mode.Deaths => L.T("Deaths", "Tode"),
@@ -434,11 +435,12 @@ internal sealed class MeterForm : Form
         }
         if (_view is { Total: > 0 } v)
         {
-            // buffs: the percentages are parts of the party's damage
+            // buffs: the percentages are parts of the party's damage; debuffs: of the boss's time
             var text = Mode == Mode.Buffs ? L.T("% of party dmg", "% v. Gruppenschaden")
+                : Mode == Mode.Debuffs ? L.T("uptime on the boss", "Uptime am Boss")
                 : $"Σ {Fmt.Compact(v.Total)}  ·  {Fmt.Compact(v.PerSec)}/s";
             var r = new Rectangle(lastRight + K(4), TabsTop, ClientSize.Width - lastRight - K(10), TabsH);
-            if (Mode != Mode.Buffs || TextRenderer.MeasureText(text, _fSmall).Width <= r.Width)
+            if (Mode is not (Mode.Buffs or Mode.Debuffs) || TextRenderer.MeasureText(text, _fSmall).Width <= r.Width)
                 Theme.Str(g, text, _fSmall, r, Theme.Dim, Theme.Right);
         }
     }
@@ -453,13 +455,16 @@ internal sealed class MeterForm : Form
                 ? L.T("Waiting for a fight …", "Warte auf einen Kampf …")
                 : Mode == Mode.Buffs
                     ? L.T("No buffs on other players in this fight yet.", "Noch keine Buffs auf andere Spieler in diesem Kampf.")
-                    : L.T("Nothing in this tab.", "Nichts in diesem Reiter."));
+                    : Mode == Mode.Debuffs
+                        ? L.T("No debuffs on the boss in this fight yet.", "Noch keine Debuffs auf dem Boss in diesem Kampf.")
+                        : L.T("Nothing in this tab.", "Nichts in diesem Reiter."));
             Theme.Str(g, text, _fSmall, new Rectangle(K(10), area.Top, area.Width - K(20), Math.Min(area.Height, K(60))), Theme.Dim,
                 Theme.Center | TextFormatFlags.WordBreak);
             return;
         }
         _scroll = Math.Clamp(_scroll, 0, Math.Max(0, rows.Count - VisibleRows));
-        var max = Math.Max(1, rows.Max(r => r.Value));
+        // debuffs: the bars show the uptime itself (a full bar is all the time)
+        var max = Mode == Mode.Debuffs ? MeterEngine.UptimeScale : Math.Max(1, rows.Max(r => r.Value));
         var showTotal = ClientSize.Width >= K(250);
         var colShare = K(42);
         var colTotal = showTotal ? K(52) : 0;
@@ -532,6 +537,12 @@ internal sealed class MeterForm : Form
                         Color.FromArgb(255, 140, 140), Theme.Left);
             }
             var x = r.Right - K(6);
+            if (Mode == Mode.Debuffs)
+            {
+                Theme.StrShadow(g, Fmt.Pct(row.Share).Replace(" ", ""), _fBold, new Rectangle(x - colRate, r.Y, colRate, r.Height),
+                    Theme.Text, Theme.Right);
+                continue;
+            }
             if (Mode == Mode.Buffs)
             {
                 // buffs: the share of the party's damage under them is the main number, then the amount

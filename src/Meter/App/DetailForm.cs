@@ -33,12 +33,12 @@ internal sealed class DetailForm : Form
     private static Column E(string title, int width, int priority, Func<EffectRow, string> text, Func<EffectRow, double> key) =>
         new(title, width, priority, r => text((EffectRow)r), r => key((EffectRow)r));
 
-    private static bool IsBuffMode(Mode m) => m is Mode.Buffs or Mode.BuffsReceived;
+    private static bool IsBuffMode(Mode m) => m is Mode.Buffs or Mode.BuffsReceived or Mode.Debuffs;
 
     /// <summary>The table kind of a tab: skills, buffs, casts or death lines (the sorting starts over between kinds).</summary>
     private static int TableKind(Mode m) => m switch
     {
-        Mode.Buffs or Mode.BuffsReceived => 1,
+        Mode.Buffs or Mode.BuffsReceived or Mode.Debuffs => 1,
         Mode.Rotation => 2,
         Mode.Deaths => 3,
         _ => 0,
@@ -46,7 +46,7 @@ internal sealed class DetailForm : Form
 
     private IReadOnlyList<IDetailRow> TableRows => _view is null ? [] : _view.Mode switch
     {
-        Mode.Buffs or Mode.BuffsReceived => _view.Effects,
+        Mode.Buffs or Mode.BuffsReceived or Mode.Debuffs => _view.Effects,
         Mode.Rotation => _view.CastRows,
         Mode.Deaths => _view.RecapRows,
         _ => _view.Skills,
@@ -232,7 +232,7 @@ internal sealed class DetailForm : Form
     {
         var common = _mode switch
         {
-            Mode.Buffs or Mode.BuffsReceived => BuffColumns(),
+            Mode.Buffs or Mode.BuffsReceived or Mode.Debuffs => BuffColumns(),
             Mode.Rotation => RotationColumns(),
             Mode.Deaths => DeathColumns(),
             _ => SkillColumns(),
@@ -248,18 +248,25 @@ internal sealed class DetailForm : Form
     /// from, uptime, applications, own damage while up and its share of the own damage.</summary>
     private List<Column> BuffColumns()
     {
-        var given = _mode == Mode.Buffs;
+        var given = _mode is Mode.Buffs or Mode.Debuffs;
         var cols = new List<Column>
         {
-            new(given ? L.T("Buff / debuff given", "Gegebener Buff / Debuff") : L.T("Buff / debuff on the player", "Buff / Debuff auf dem Spieler"),
+            new(_mode == Mode.Debuffs ? L.T("Debuff on the boss", "Debuff auf dem Boss")
+                : given ? L.T("Buff / debuff given", "Gegebener Buff / Debuff") : L.T("Buff / debuff on the player", "Buff / Debuff auf dem Spieler"),
                 0, 0, r => r.Name, r => 0, Left: true),
-            E(L.T("Kind", "Art"), 66, 1, e => KindName(e.Kind), e => (int)e.Kind) with { Tint = r => KindColor(((EffectRow)r).Kind) },
         };
+        // the debuffs tab has only debuffs
+        if (_mode != Mode.Debuffs)
+            cols.Add(E(L.T("Kind", "Art"), 66, 1, e => KindName(e.Kind), e => (int)e.Kind) with { Tint = r => KindColor(((EffectRow)r).Kind) });
         if (given) cols.Add(E(L.T("Targets", "Ziele"), 52, 3, e => Count(e.Targets), e => e.Targets));
         else cols.Add(new(L.T("From", "Von"), 120, 2, r => ((EffectRow)r).From ?? "", r => 0, Left: true));
-        cols.Add(E("Uptime", 66, 0, Uptime, e => double.IsNaN(e.Uptime) ? -1 : e.Uptime));
+        // debuffs: the uptime is the main number
+        var debuffs = _mode == Mode.Debuffs;
+        cols.Add(E("Uptime", debuffs ? 92 : 66, 0, Uptime, e => double.IsNaN(e.Uptime) ? -1 : e.Uptime) with { Main = debuffs });
         cols.Add(E(L.T("Applied", "Angewandt"), 86, 2, e => Count(e.Applications), e => e.Applications));
-        cols.Add(E(DamageWhileUp, 184, 0, e => Fmt.Full(e.DamageUnder), e => e.DamageUnder) with { Main = true });
+        // debuffs: their own damage over time (what they add on top of it the game does not say)
+        if (debuffs) cols.Add(E(L.T("DoT damage", "DoT-Schaden"), 100, 1, e => e.DotDamage > 0 ? Fmt.Full(e.DotDamage) : "–", e => e.DotDamage));
+        cols.Add(E(DamageWhileUp, 184, 0, e => Fmt.Full(e.DamageUnder), e => e.DamageUnder) with { Main = !debuffs });
         cols.Add(E(L.T("Share", "Anteil"), 60, 0, e => Fmt.Pct(e.Share), e => e.Share));
         return cols;
     }
@@ -329,6 +336,7 @@ internal sealed class DetailForm : Form
         Mode.Healing => L.T("Healing", "Heilung"),
         Mode.Buffs => L.T("Party dmg under buffs", "Gruppenschaden unter Buffs"),
         Mode.BuffsReceived => L.T("Damage", "Schaden"),
+        Mode.Debuffs => L.T("Uptime on the boss", "Uptime am Boss"),
         _ => L.T("Taken", "Erlitten"),
     };
 
@@ -358,7 +366,7 @@ internal sealed class DetailForm : Form
     }
 
     private static readonly Mode[] DetailModes =
-        [Mode.Damage, Mode.Rotation, Mode.Buffs, Mode.BuffsReceived, Mode.Healing, Mode.Taken, Mode.Deaths];
+        [Mode.Damage, Mode.Rotation, Mode.Buffs, Mode.Debuffs, Mode.BuffsReceived, Mode.Healing, Mode.Taken, Mode.Deaths];
 
     private IEnumerable<(Mode Mode, Rectangle R)> Tabs()
     {
@@ -393,14 +401,17 @@ internal sealed class DetailForm : Form
     /// buffs: the damage while they were up).</summary>
     private void SetMode(Mode mode)
     {
-        var reset = TableKind(mode) != TableKind(_mode);
+        // the debuffs tab sorts by uptime, the other buff tabs by the damage while up
+        var reset = TableKind(mode) != TableKind(_mode) || (mode == Mode.Debuffs) != (_mode == Mode.Debuffs);
         _mode = mode;
         if (!reset) return;
-        _sortColumn = IsBuffMode(mode) ? Math.Max(1, Columns().FindIndex(c => c.Title == DamageWhileUp)) : 1;
+        // debuffs: by their uptime on the boss
+        _sortColumn = mode == Mode.Debuffs ? Math.Max(1, Columns().FindIndex(c => c.Title == "Uptime"))
+            : IsBuffMode(mode) ? Math.Max(1, Columns().FindIndex(c => c.Title == DamageWhileUp)) : 1;
         _sortAscending = false;
     }
 
-    private string DamageWhileUp => _mode == Mode.Buffs
+    private string DamageWhileUp => _mode is Mode.Buffs or Mode.Debuffs
         ? L.T("Party dmg while up", "Gruppenschaden dabei")
         : L.T("Own dmg while up", "Eigener Schaden dabei");
 
@@ -489,6 +500,17 @@ internal sealed class DetailForm : Form
             var list = rows.Where(e => !double.IsNaN(e.Uptime)).ToList();
             return list.Count == 0 ? "–" : Fmt.Pct(list.Average(e => e.Uptime));
         }
+        if (v.Mode == Mode.Debuffs)
+            return
+            [
+                (L.T("Uptime on the boss", "Uptime am Boss"), Fmt.Pct(v.Share)),
+                ("Debuffs", v.Effects.Count.ToString(L.Culture)),
+                (L.T("Ø uptime", "Ø Uptime"), Avg(v.Effects)),
+                (L.T("Applied", "Angewandt"), Fmt.Full(v.Effects.Sum(e => e.Applications))),
+                (L.T("DoT damage", "DoT-Schaden"), Fmt.Compact(v.Effects.Sum(e => e.DotDamage))),
+                (L.T("DoT share of own dmg", "DoT-Anteil eig. Schaden"),
+                    v.Damage > 0 ? Fmt.Pct(v.Effects.Sum(e => e.DotDamage) / (double)v.Damage) : "–"),
+            ];
         if (v.Mode == Mode.Buffs)
         {
             var party = v.Effects.Where(e => e.Kind == EffectKind.Party).ToList();
@@ -639,7 +661,10 @@ internal sealed class DetailForm : Form
             if (i >= 5) sum -= series[i - 5];
             smooth[i] = sum / Math.Min(i + 1, 5);
         }
-        var max = Math.Max(1, smooth.Max());
+        // debuffs: the uptime in percent, up to 100 %
+        var uptime = v.Mode == Mode.Debuffs;
+        string Value(double x) => uptime ? x.ToString("0", L.Culture) + " %" : Fmt.Compact(x);
+        var max = uptime ? 100 : Math.Max(1, smooth.Max());
         var inner = Rectangle.Inflate(area, -K(8), -K(8));
         inner.Width -= K(46);
         float X(int i) => inner.Left + inner.Width * i / (float)(series.Length - 1);
@@ -658,8 +683,10 @@ internal sealed class DetailForm : Form
         using (var dash = new Pen(Theme.Alpha(Theme.Text, 120), 1) { DashStyle = DashStyle.Dash })
             g.DrawLine(dash, inner.Left, avgY, inner.Right, avgY);
         var labelX = inner.Right + K(6);
-        Theme.Str(g, Fmt.Compact(max), _fSmall, new Rectangle(labelX, inner.Top - K(6), K(48), K(14)), Theme.Dim, Theme.Left);
-        Theme.Str(g, "Ø " + Fmt.Compact(v.PerSec), _fSmall, new Rectangle(labelX, (int)avgY - K(7), K(48), K(14)), Theme.Text,
+        // the top label only where the average's label leaves room for it
+        if (avgY - inner.Top >= K(14))
+            Theme.Str(g, Value(max), _fSmall, new Rectangle(labelX, inner.Top - K(6), K(48), K(14)), Theme.Dim, Theme.Left);
+        Theme.Str(g, "Ø " + Value(v.PerSec), _fSmall, new Rectangle(labelX, (int)avgY - K(7), K(48), K(14)), Theme.Text,
             Theme.Left);
         Theme.Str(g, "0:00", _fSmall, new Rectangle(inner.Left, inner.Bottom - K(14), K(40), K(14)), Theme.Faint, Theme.Left);
         Theme.Str(g, Fmt.Duration(v.Fight.DurationMs), _fSmall, new Rectangle(inner.Right - K(50), inner.Bottom - K(14), K(50), K(14)),
@@ -760,7 +787,9 @@ internal sealed class DetailForm : Form
         var skills = SortedRows(cols);
         _scroll = Math.Clamp(_scroll, 0, Math.Max(0, skills.Count - VisibleRows));
         var color = ClassInfo.Color(v.Class);
-        var maxShare = skills.Count == 0 ? 1 : Math.Max(0.0001, skills.Max(s => s.Share));
+        // debuffs: the bars are the uptime itself (a full bar is all the time)
+        double BarOf(IDetailRow r) => _mode == Mode.Debuffs ? r is EffectRow { Uptime: var u } && !double.IsNaN(u) ? u : 0 : r.Share;
+        var maxShare = _mode == Mode.Debuffs ? 1 : skills.Count == 0 ? 1 : Math.Max(0.0001, skills.Max(s => s.Share));
         // enemy skills (damage taken) have no icons: then no empty tiles either
         var icons = ShowIcons && skills.Any(s => _icons!.IconName(s.Code) is not null);
         for (var n = 0; n < VisibleRows && _scroll + n < skills.Count; n++)
@@ -784,7 +813,7 @@ internal sealed class DetailForm : Form
                 PaintIcon(g, _icons!.Get(s.Code), new Rectangle(nameRect.X + K(3), y + K(2), size, size), s.Periodic);
                 textX += size + K(5);
             }
-            var barW = (int)((nameRect.Right - textX - K(8)) * (s.Share / maxShare));
+            var barW = (int)((nameRect.Right - textX - K(8)) * (BarOf(s) / maxShare));
             using (var b = new SolidBrush(Theme.Alpha(color, 70)))
                 g.FillRectangle(b, textX + K(2), y + K(3), Math.Max(K(2), barW), RowH - K(6));
             for (var i = 0; i < rects.Count; i++)
@@ -810,6 +839,7 @@ internal sealed class DetailForm : Form
             Theme.Str(g, v.Mode switch
                 {
                     Mode.Buffs or Mode.BuffsReceived => L.T("No buffs or debuffs in this tab.", "Keine Buffs oder Debuffs in diesem Reiter."),
+                    Mode.Debuffs => L.T("No debuffs of this player on the boss.", "Keine Debuffs dieses Spielers auf dem Boss."),
                     Mode.Deaths => L.T("No deaths in this fight.", "Kein Tod in diesem Kampf."),
                     Mode.Rotation => L.T("No skill uses seen.", "Keine Skill-Einsätze gesehen."),
                     _ => L.T("No skills in this tab.", "Keine Fähigkeiten in diesem Reiter."),

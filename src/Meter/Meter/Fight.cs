@@ -3,8 +3,9 @@ using DpsMeter.Protocol;
 namespace DpsMeter.Meter;
 
 /// <summary>What a view shows. The first three have skill tables; <see cref="Buffs"/> are the buffs and debuffs a player
-/// gave, <see cref="BuffsReceived"/> the ones a player had.</summary>
-public enum Mode { Damage, Healing, Taken, Buffs, BuffsReceived, Rotation, Deaths }
+/// gave, <see cref="BuffsReceived"/> the ones a player had, <see cref="Debuffs"/> how long a player's debuffs were on the
+/// boss. New modes go at the end (the tabs keep their numbers).</summary>
+public enum Mode { Damage, Healing, Taken, Buffs, BuffsReceived, Rotation, Deaths, Debuffs }
 
 /// <summary>A cast of a player: milliseconds since the fight began and the skill.</summary>
 public readonly record struct CastMark(int Ms, uint Skill);

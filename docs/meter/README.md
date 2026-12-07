@@ -2,18 +2,20 @@
 
 A module of the [Errors Daeva Kit](../../README.md).
 
-A damage meter overlay for Aion 2, in the style of NotMeter and A2Tools: damage, **buffs**, healing and damage taken
-per player, the **boss HP with an estimated time to kill**, and a click on a player opens their **skill, rotation,
-buff and death details**. After the raid, the **raid analysis** shows every member's strengths and weaknesses. It only
+A damage meter overlay for Aion 2, in the style of NotMeter and A2Tools: damage, **buffs**, **debuffs**, healing and
+damage taken per player, the **boss HP with an estimated time to kill**, and a click on a player opens their **skill,
+rotation, buff, debuff and death details**. After the raid, the **raid analysis** shows every member's strengths and weaknesses. It only
 reads the network traffic of Aion 2 (Npcap, like Wireshark) and changes nothing in the game. It goes online only to
 fetch the new packet table from GitHub after a game patch (off when the kit's automatic updates are off) and to load
 the skill icons from NCSOFT's official game data server (can be switched off).
 
-![Meter overlay](meter.png) ![Buffs tab of the meter](meter-buffs.png)
+![Meter overlay](meter.png) ![Buffs tab of the meter](meter-buffs.png) ![Debuffs tab of the meter](meter-debuffs.png)
 
 ![Skill details of a player](details.png)
 
 ![Buffs and debuffs a player gave](details-buffs.png)
+
+![A player's debuffs on the boss](details-debuffs.png)
 
 ![Rotation of a player](details-rotation.png)
 
@@ -31,7 +33,7 @@ the skill icons from NCSOFT's official game data server (can be switched off).
   while the meter is off, so a meter switched on later has it too; names and CP are also kept for 6 hours across
   restarts (switch the box off in the menu: **Combat power (CP) after the names**). After each name the player's server
   as in the game, dimmed, e.g. `[PHE]` (menu: **Server after the names**; the detail window shows the full name). Your own row has a gold edge and a bold name. Tabs for damage, buffs,
-  healing and damage taken. A click on the fight title picks the fight: the current one, all fights together, or an earlier one (finished boss fights are
+  debuffs, healing and damage taken. A click on the fight title picks the fight: the current one, all fights together, or an earlier one (finished boss fights are
   marked ✔ killed or ✖ with the HP left).
 - **DPS test on a dummy:** menu → **DPS test on a dummy** → 60 or 120 seconds. The test starts with your first hit,
   counts only your own damage (with your summons) and runs exactly that long, pauses included. A bar under the title
@@ -52,6 +54,12 @@ the skill icons from NCSOFT's official game data server (can be switched off).
   party's damage). In the details, *Buffs* lists every buff and debuff a player gave, with kind (party, debuff),
   targets, uptime, how often it was applied and the party damage dealt while it was up; *Buffs received* lists what
   was on the player (from the party, their own, enemy debuffs) and their own damage while it was up.
+- **Debuffs:** the third tab ranks the players by how long at least one of their debuffs (damage over time, taunts,
+  weakening …) was on the boss, in % of the boss's time (from the first hit on it to its death; several bosses at once
+  count together; a fight without a boss counts the enemy hit hardest). The bars show the uptime itself, a full bar is
+  all the time. A click opens the details with every debuff: uptime, how often it was applied, its own damage over time
+  (**DoT damage**, also as a share of the player's damage), the party damage dealt while it was up, and the uptime over
+  the fight. How much *more* damage the boss took because of a debuff the game does not say (see below).
 - **Skill details:** tiles (damage, DPS, share, hits, crit, back attack, perfect, double, multi hit, max hit, deaths),
   DPS over the fight (5-second average, the dashed line is the average), and a table of every skill **with its in-game
   icon** and share, DPS, hits, crit %, back %, perfect %, double %, multi hit %, average, max and misses. Click a
@@ -154,10 +162,12 @@ around you have their names again instead of a class and number such as "Cleric 
 Hits of an effect whose cast was not seen (e.g. the meter was switched on mid-fight) are shown as "Others".
 
 **Buffs:** the game sends who has which buff from whom and for how long, but not how strong it is. So the meter shows
-uptime and the damage dealt *while* a buff was up, not the extra damage the buff caused. The buff ranking counts only
+uptime and the damage dealt *while* a buff was up, not the extra damage the buff caused. The same goes for debuffs that
+weaken the boss; only their damage over time is their own damage. The buff ranking counts only
 party buffs, each hit once per player who had a buff on the attacker; debuffs on enemies (including damage over time
-and taunts) are listed in the details but not ranked, as they would push everything else aside. Debuff uptime is
-measured on the boss (the most damaged enemy) while it was fought.
+and taunts) would push everything else aside there, so they have a tab of their own, ranked by uptime. There the uptime is
+measured on the bosses (else the enemy hit hardest), from the first hit on them to their death; in the buff details on
+each debuff's main target (the enemy hit hardest of those it was on).
 
 ## After a game update
 

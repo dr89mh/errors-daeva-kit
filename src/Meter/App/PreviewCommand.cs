@@ -75,11 +75,14 @@ public static class PreviewCommand
         var buffs = engine.View(fight.Id, Mode.Buffs)!;
         var buffRow = buffs.Rows.FirstOrDefault(r => buffer is not null && r.Name.Equals(buffer, StringComparison.OrdinalIgnoreCase))
                       ?? buffs.Rows.FirstOrDefault() ?? row;
+        // the debuffs tab: whoever kept their debuffs on the boss the longest
+        var debuffRow = engine.View(fight.Id, Mode.Debuffs)!.Rows.FirstOrDefault() ?? row;
         if (anonymous)
         {
             Anonymize(engine);
             row = engine.View(fight.Id, Mode.Damage)!.Rows.First(r => r.Entity == row.Entity);
             buffRow = engine.View(fight.Id, Mode.Buffs)!.Rows.FirstOrDefault(r => r.Entity == buffRow.Entity) ?? row;
+            debuffRow = engine.View(fight.Id, Mode.Debuffs)!.Rows.FirstOrDefault(r => r.Entity == debuffRow.Entity) ?? row;
         }
 
         // the death tab: the chosen player if they died, else whoever died most
@@ -93,6 +96,9 @@ public static class PreviewCommand
         meter.Mode = Mode.Buffs;
         meter.Refresh(force: true);
         Save(meter, meter.Draw, Path.Combine(outDir, "meter-buffs.png"), w);
+        meter.Mode = Mode.Debuffs;
+        meter.Refresh(force: true);
+        Save(meter, meter.Draw, Path.Combine(outDir, "meter-debuffs.png"), w);
         meter.Mode = Mode.Healing;
         meter.Refresh(force: true);
         Save(meter, meter.Draw, Path.Combine(outDir, "meter-healing.png"), w);
@@ -103,6 +109,7 @@ public static class PreviewCommand
                  {
                      (Mode.Damage, "details.png", row), (Mode.Taken, "details-taken.png", row),
                      (Mode.Buffs, "details-buffs.png", buffRow), (Mode.BuffsReceived, "details-buffs-received.png", row),
+                     (Mode.Debuffs, "details-debuffs.png", debuffRow),
                      (Mode.Rotation, "details-rotation.png", row), (Mode.Deaths, "details-deaths.png", deathRow),
                  })
         {

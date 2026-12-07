@@ -56,15 +56,6 @@ public sealed record CastRow(uint Code, string Name, int Casts, double PerMinute
 /// (<see cref="KillSeconds"/>, null when unknown or nobody hits it).</summary>
 public sealed record BossView(string Name, long Hp, long MaxHp, double Fraction, bool Dead, double? KillSeconds, double RecentDps);
 
-/// <summary>A line of the detail tables: skills or buffs.</summary>
-public interface IDetailRow
-{
-    uint Code { get; }
-    string Name { get; }
-    bool Periodic { get; }
-    double Share { get; }
-}
-
 public sealed record RowView(uint Entity, string Name, int Class, bool IsSelf, long Value, double PerSec, double Share, int Deaths)
 {
     /// <summary>Combat power, 0 = unknown.</summary>
@@ -724,6 +715,10 @@ public sealed class MeterEngine(GameData data)
             if (Skills.ClassOf(b.Skill) is < 11 or > 19) return; // potions, food, scrolls, resting, shared effects
             caster = p;
             if (b.Target == p) kind = EffectKind.Self;
+            // an enemy the party is hitting, even when it was taken for a player (a boss whose spawn the meter missed can
+            // look like one); a player who deals damage in the fight is never that
+            else if (_cur is { Active: true } cur && cur.Enemies.TryGetValue(b.Target, out var foe) && foe.Damage > 0 &&
+                     !(cur.Players.TryGetValue(b.Target, out var dealer) && dealer.Damage > 0)) kind = EffectKind.Debuff;
             // player on player: in instances always the party (the faction of a record is not always right)
             else if (_e.IsPlayer(b.Target)) kind = !Instance && Hostile(p, b.Target) ? EffectKind.Debuff : EffectKind.Party;
             else if (_e.NpcOf(b.Target) is not null || _cur?.Enemies.ContainsKey(b.Target) == true) kind = EffectKind.Debuff;
@@ -997,7 +992,7 @@ public sealed class MeterEngine(GameData data)
             var c = f.Find(entity);
             if (c is null && name is not null) c = f.Everyone.FirstOrDefault(p => NameOf(p) == name);
             if (c is null) return null;
-            if (mode is Mode.Buffs or Mode.BuffsReceived) return BuffDetail(id, f, c, mode);
+            if (mode is Mode.Buffs or Mode.BuffsReceived or Mode.Debuffs) return BuffDetail(f, c, mode);
             var shown = mode;
             if (mode == Mode.Rotation) mode = Mode.Damage;
             if (mode == Mode.Deaths) mode = Mode.Taken;
@@ -1087,28 +1082,28 @@ public sealed class MeterEngine(GameData data)
         return arr;
     }
 
-    /// <summary>Buffs and debuffs a player gave (<see cref="Mode.Buffs"/>) or had (<see cref="Mode.BuffsReceived"/>).</summary>
-    private DetailView BuffDetail(int id, Fight f, Combatant c, Mode mode)
+    /// <summary>Buffs and debuffs a player gave (<see cref="Mode.Buffs"/>) or had (<see cref="Mode.BuffsReceived"/>), or
+    /// only the debuffs given (<see cref="Mode.Debuffs"/>: Total is the time with at least one on the boss, Share that
+    /// uptime, the series the uptime per second in percent).</summary>
+    private DetailView BuffDetail(Fight f, Combatant c, Mode mode)
     {
-        var view = ViewOf(f, mode == Mode.Buffs ? Mode.Buffs : Mode.Damage);
+        var view = ViewOf(f, mode == Mode.BuffsReceived ? Mode.Damage : mode);
         var info = view.Info;
         var seconds = Math.Max(1.0, info.DurationMs / 1000.0);
-        var name = NameOf(c);
         var party = f.Players.Values.Sum(p => p.Damage);
         // all fights: every fight on its own (the spans belong to one fight), then added up
-        var parts = id == Total
-            ? _fights.Select(x => (x, x.Everyone.FirstOrDefault(p => NameOf(p) == name))).Where(x => x.Item2 is not null)
-                .Select(x => (x.x, x.Item2!)).ToList()
-            : [(f, c)];
+        var parts = PartsOf(f, c);
         var acc = new Dictionary<(uint, EffectKind, string?), EffectAcc>();
         foreach (var (fight, who) in parts) Effects(fight, who, mode, acc);
-        var basis = mode == Mode.Buffs ? party : c.Damage;
-        var rows = acc.Values.Select(a => new EffectRow(a.Buff, EffectName(a.Buff), a.Kind, a.From, a.Targets, a.Applications,
+        var basis = mode == Mode.BuffsReceived ? c.Damage : party;
+        var found = acc.Values.Select(a => new EffectRow(a.Buff, EffectName(a.Buff), a.Kind, a.From, a.Targets, a.Applications,
                 a.Window > 0 ? Math.Clamp(a.Covered / (double)a.Window, 0, 1) : double.NaN, a.Damage,
                 basis > 0 ? a.Damage / (double)basis : 0))
-            // applied in the last moment of a fight: nothing to show
-            .Where(r => r.DamageUnder > 0 || r.Uptime >= 0.005)
-            .OrderByDescending(r => r.DamageUnder).ThenByDescending(r => r.Uptime).ToList();
+            // applied in the last moment of a fight: nothing to show; the debuffs tab: only what was on the boss
+            .Where(r => r.Uptime >= 0.005 || r.DamageUnder > 0 && mode != Mode.Debuffs);
+        var rows = (mode == Mode.Debuffs
+            ? found.OrderByDescending(r => double.IsNaN(r.Uptime) ? -1 : r.Uptime).ThenByDescending(r => r.DamageUnder)
+            : found.OrderByDescending(r => r.DamageUnder).ThenByDescending(r => r.Uptime)).ToList();
         // one skill can carry several effects: number the ones whose names would repeat
         // (1, 2 … in the order of their ids, so the same effect keeps its number from fight to fight)
         foreach (var g in rows.GroupBy(r => (r.Name, r.Kind, r.From)).Where(g => g.Count() > 1).ToList())
@@ -1117,13 +1112,129 @@ public sealed class MeterEngine(GameData data)
             foreach (var r in g.OrderBy(r => r.Buff).ToList())
                 rows[rows.IndexOf(r)] = r with { Name = $"{r.Name} ({++n})" };
         }
-        var total = mode == Mode.Buffs ? c.Support : c.Damage;
-        var share = mode == Mode.Buffs ? party > 0 ? c.Support / (double)party : 0 : c.Damage > 0 ? c.Buffed / (double)c.Damage : 0;
-        var series = mode == Mode.Buffs ? c.SupportPerSecond : c.PerSecond[0];
-        return new DetailView(info, mode, c.Entity, name, ClassOf(c), c.IsSelf, total, total / seconds, share, c.Damage, c.Healing,
-            c.Taken, c.Deaths, Row(new SkillStats(0, false), "", 0, seconds), [], SeriesOf(series, info), view.Rows, rows, party,
+        long total;
+        double share;
+        double[] series;
+        if (mode == Mode.Debuffs)
+        {
+            // the damage over time of each debuff's skill, once per skill (on its debuff that was up the longest)
+            var dotOf = new HashSet<uint>();
+            for (var i = 0; i < rows.Count; i++)
+                if (c.Dealt.TryGetValue((Skills.Family(rows[i].Code), true), out var dot) && dot.Total > 0 && dotOf.Add(Skills.Family(rows[i].Code)))
+                    rows[i] = rows[i] with { DotDamage = dot.Total };
+            var (covered, window, perSecond) = DebuffUptime(parts, f.Id == Total);
+            total = covered;
+            share = window > 0 ? Math.Clamp(covered / (double)window, 0, 1) : 0;
+            series = perSecond;
+            var length = (int)Math.Max(1, Math.Ceiling(info.DurationMs / 1000.0));
+            if (series.Length < length) Array.Resize(ref series, length);
+        }
+        else
+        {
+            total = mode == Mode.Buffs ? c.Support : c.Damage;
+            share = mode == Mode.Buffs ? party > 0 ? c.Support / (double)party : 0 : c.Damage > 0 ? c.Buffed / (double)c.Damage : 0;
+            series = SeriesOf(mode == Mode.Buffs ? c.SupportPerSecond : c.PerSecond[0], info);
+        }
+        // debuffs: the average line of the chart is the uptime
+        var perSec = mode == Mode.Debuffs ? share * 100 : total / seconds;
+        return new DetailView(info, mode, c.Entity, NameOf(c), ClassOf(c), c.IsSelf, total, perSec, share, c.Damage, c.Healing,
+            c.Taken, c.Deaths, Row(new SkillStats(0, false), "", 0, seconds), [], series, view.Rows, rows, party,
             c.Support, c.Buffed) { Power = _e.Power(c.Entity), Server = _e.Server(c.Entity) };
     }
+
+    /// <summary>The fights behind a player's line: the fight itself, or for all fights every fight the player (by name) was
+    /// in, with the player in it.</summary>
+    private List<(Fight Fight, Combatant Who)> PartsOf(Fight f, Combatant c)
+    {
+        if (f.Id != Total) return [(f, c)];
+        var name = NameOf(c);
+        var parts = new List<(Fight, Combatant)>();
+        foreach (var x in _fights)
+            if (x.Everyone.FirstOrDefault(p => NameOf(p) == name) is { } who) parts.Add((x, who));
+        return parts;
+    }
+
+    /// <summary>Where debuffs are measured in a fight: its bosses (else the enemy hit hardest), each from its first hit to
+    /// its death or the end of the fight.</summary>
+    private List<DebuffWindow> DebuffWindows(Fight f)
+    {
+        var to = f.EndMs(_now);
+        var hit = f.Enemies.Values.Where(e => e.Damage > 0).ToList();
+        var on = hit.Where(e => e.Boss).ToList();
+        if (on.Count == 0 && hit.MaxBy(e => e.Damage) is { } main) on.Add(main);
+        return on.Select(e => new DebuffWindow(e.Entity, Math.Max(f.StartMs, e.FirstMs > 0 ? e.FirstMs : f.StartMs),
+                e.Dead && e.DiedMs > 0 ? Math.Min(to, e.DiedMs) : to))
+            .Where(w => w.To > w.From).ToList();
+    }
+
+    /// <summary>How long at least one debuff of one player was on the boss, added up over <paramref name="parts"/>, the
+    /// boss time, and the uptime per second (the fights one after another, as in "all fights" when <paramref name="all"/>).</summary>
+    private (long Covered, long Window, double[] PerSecond) DebuffUptime(List<(Fight Fight, Combatant Who)> parts, bool all)
+    {
+        long covered = 0, window = 0;
+        var series = new List<double>();
+        // where each fight starts in the series
+        var at = new Dictionary<Fight, long>();
+        long offset = 0;
+        foreach (var x in all ? _fights : parts.Select(p => p.Fight))
+        {
+            at[x] = offset;
+            offset += x.DurationMs(_now);
+        }
+        foreach (var (x, who) in parts)
+        {
+            var windows = DebuffWindows(x);
+            var spans = x.Effects.Where(s => s.Kind == EffectKind.Debuff && s.Caster == who.Entity).ToList();
+            var (a, b) = Spans.Uptime(spans, windows);
+            covered += a;
+            window += b;
+            var first = (int)(at.GetValueOrDefault(x) / 1000);
+            var ps = Spans.UptimePerSecond(spans, windows, x.StartMs, (int)Math.Ceiling(x.DurationMs(_now) / 1000.0));
+            while (series.Count < first + ps.Length) series.Add(0);
+            for (var i = 0; i < ps.Length; i++) series[first + i] = ps[i];
+        }
+        return (covered, window, series.ToArray());
+    }
+
+    /// <summary>Debuffs tab of the meter: the players whose debuffs were on the boss, by the share of its time with at
+    /// least one of them up. <see cref="RowView.Value"/> is that share in 1/<see cref="UptimeScale"/> (the bars of this tab
+    /// are absolute), <see cref="FightView.Total"/> the longest boss time.</summary>
+    private FightView DebuffView(Fight f, FightInfo info)
+    {
+        // per player (by name, as in all fights): every fight on its own, then added up; one pass over each fight's spans
+        var sum = new Dictionary<string, (long Covered, long Window)>();
+        IEnumerable<Fight> fights = f.Id == Total ? _fights : [f];
+        foreach (var x in fights)
+        {
+            var windows = DebuffWindows(x);
+            if (windows.Count == 0) continue;
+            var byCaster = x.Effects.Where(s => s.Kind == EffectKind.Debuff).ToLookup(s => s.Caster);
+            foreach (var p in x.Everyone)
+            {
+                var (a, b) = Spans.Uptime(byCaster[p.Entity], windows);
+                var name = NameOf(p);
+                var old = sum.GetValueOrDefault(name);
+                sum[name] = (old.Covered + a, old.Window + b);
+            }
+        }
+        var rows = new List<RowView>();
+        long longest = 0;
+        foreach (var c in f.Everyone)
+        {
+            if (!sum.TryGetValue(NameOf(c), out var u)) continue;
+            var (covered, window) = u;
+            longest = Math.Max(longest, window);
+            if (covered <= 0 || window <= 0) continue;
+            var share = Math.Clamp(covered / (double)window, 0, 1);
+            rows.Add(new RowView(c.Entity, NameOf(c), ClassOf(c), c.IsSelf, (long)Math.Round(share * UptimeScale), 0, share, c.Deaths)
+                { Power = _e.Power(c.Entity), Server = _e.Server(c.Entity) });
+        }
+        rows.Sort((a, b) => b.Value != a.Value ? b.Value.CompareTo(a.Value) : string.Compare(a.Name, b.Name, StringComparison.CurrentCulture));
+        return new FightView(info, Mode.Debuffs, rows, longest, 0);
+    }
+
+    /// <summary>The scale of <see cref="RowView.Value"/> in the debuffs tab: 10,000 = up all the time.</summary>
+    public const int UptimeScale = 10_000;
 
     private sealed class EffectAcc(uint buff, EffectKind kind, string? from)
     {
@@ -1139,12 +1250,13 @@ public sealed class MeterEngine(GameData data)
     {
         var from = f.StartMs;
         var to = f.EndMs(_now);
-        if (mode == Mode.Buffs)
+        if (mode is Mode.Buffs or Mode.Debuffs)
         {
             var mine = f.Effects.Where(s => s.Caster == c.Entity).ToLookup(s => (s.Buff, s.Kind));
+            List<DebuffWindow>? windows = null;
             foreach (var st in c.Given.Values)
             {
-                if (st.Kind is not (EffectKind.Party or EffectKind.Debuff)) continue;
+                if (st.Kind is not (EffectKind.Party or EffectKind.Debuff) || mode == Mode.Debuffs && st.Kind != EffectKind.Debuff) continue;
                 var spans = mine[(st.Buff, st.Kind)].ToList();
                 long covered = 0, window = 0;
                 switch (st.Kind)
@@ -1156,6 +1268,10 @@ public sealed class MeterEngine(GameData data)
                             covered += Spans.Covered(spans.Where(s => s.Target == o), from, to);
                             window += to - from;
                         }
+                        break;
+                    case EffectKind.Debuff when mode == Mode.Debuffs:
+                        // the debuffs tab: on the boss, as its ranking (the bosses, else the enemy hit hardest)
+                        (covered, window) = Spans.Uptime(spans, windows ??= DebuffWindows(f));
                         break;
                     case EffectKind.Debuff:
                         // on its main target: the enemy that took the most damage, while it was in the fight
@@ -1234,6 +1350,7 @@ public sealed class MeterEngine(GameData data)
     {
         var info = Info(f);
         var seconds = Math.Max(1.0, info.DurationMs / 1000.0);
+        if (mode == Mode.Debuffs) return DebuffView(f, info);
         if (mode == Mode.BuffsReceived) mode = Mode.Damage;
         var players = mode == Mode.Buffs
             ? f.Everyone.Where(c => c.Support > 0).ToList()

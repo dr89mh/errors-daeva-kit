@@ -121,6 +121,10 @@ public static class ReportCommand
                             $" {Fmt.Full(Math.Max(0, en.Hp))}{(en.Dead ? " †" : "")}, " +
                             L.T("damage", "Schaden") + $" {Fmt.Full(en.Damage)}{check}");
             }
+            // the debuffs tab of the meter
+            if (buffs && engine.View(f.Id, Mode.Debuffs) is { Rows.Count: > 0 } dv)
+                w.WriteLine($"   {L.T("Debuffs on the boss", "Debuffs auf dem Boss")}: " +
+                            string.Join(", ", dv.Rows.Select(r => $"{r.Name} {r.Share:P0}")));
             foreach (var c in f.Players.Values.OrderByDescending(c => c.Damage))
             {
                 var share = total > 0 ? c.Damage / (double)total : 0;
@@ -149,6 +153,12 @@ public static class ReportCommand
                 }
             }
         }
+        if (buffs && engine.View(MeterEngine.Total, Mode.Debuffs) is { Rows.Count: > 0 } all)
+        {
+            w.WriteLine();
+            w.WriteLine($"{L.T("All fights", "Alle Kämpfe")}, {L.T("debuffs on the boss", "Debuffs auf dem Boss")}: " +
+                        string.Join(", ", all.Rows.Select(r => $"{r.Name} {r.Share:P0}")));
+        }
         w.WriteLine();
         foreach (var (k, v) in engine.Counters.Where(kv => !kv.Key.Contains(" · ")).OrderBy(kv => kv.Key)) w.WriteLine($"   {k}: {v:#,0}");
         foreach (var g in engine.Counters.Where(kv => kv.Key.Contains(" · ")).GroupBy(kv => kv.Key[..kv.Key.IndexOf(" · ")]))
@@ -160,6 +170,10 @@ public static class ReportCommand
 
     private static void PrintBuffs(MeterEngine engine, Fight f, Combatant c, TextWriter w)
     {
+        if (engine.Detail(f.Id, c.Entity, null, Mode.Debuffs) is { Effects.Count: > 0 } u)
+            w.WriteLine($"        {L.T("debuffs on the boss", "Debuffs auf dem Boss")}: up {u.Share:P0} " +
+                        string.Join(", ", u.Effects.Take(6).Select(e => $"{e.Name} {(double.IsNaN(e.Uptime) ? "–" : e.Uptime.ToString("P0"))}" +
+                                                                       (e.DotDamage > 0 ? $" (DoT {Fmt.Full(e.DotDamage)})" : ""))));
         foreach (var mode in new[] { Mode.Buffs, Mode.BuffsReceived })
         {
             if (engine.Detail(f.Id, c.Entity, null, mode) is not { } d || d.Effects.Count == 0) continue;

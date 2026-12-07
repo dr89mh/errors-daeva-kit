@@ -56,11 +56,56 @@ public sealed record EffectRow(uint Buff, string Name, EffectKind Kind, string? 
     /// <summary>The skill behind the effect (for its icon).</summary>
     public uint Code => Buff / 10;
 
+    /// <summary>Debuffs tab: the damage over time of the player's skill behind it (the debuff's own damage; how much more
+    /// damage the boss took because of it the game does not say). 0: none, or shown on another debuff of the skill.</summary>
+    public long DotDamage { get; init; }
+
     public bool Periodic => false;
 }
 
+/// <summary>Where the debuffs on one enemy count: from <see cref="From"/> to <see cref="To"/> (its first hit to its death
+/// or the end of the fight).</summary>
+public readonly record struct DebuffWindow(uint Target, long From, long To);
+
 public static class Spans
 {
+    /// <summary>Debuff uptime over several enemies: per enemy the time inside its window with at least one of
+    /// <paramref name="spans"/> on it, added up, and the windows added up.</summary>
+    public static (long Covered, long Window) Uptime(IEnumerable<EffectSpan> spans, IReadOnlyList<DebuffWindow> windows)
+    {
+        var byTarget = spans.ToLookup(s => s.Target);
+        long covered = 0, window = 0;
+        foreach (var w in windows)
+        {
+            if (w.To <= w.From) continue;
+            window += w.To - w.From;
+            covered += Covered(byTarget[w.Target], w.From, w.To);
+        }
+        return (covered, window);
+    }
+
+    /// <summary>The same uptime for each second from <paramref name="start"/> on, in percent (0 where no window is open).</summary>
+    public static double[] UptimePerSecond(IEnumerable<EffectSpan> spans, IReadOnlyList<DebuffWindow> windows, long start, int seconds)
+    {
+        var byTarget = spans.ToLookup(s => s.Target);
+        var series = new double[Math.Max(0, seconds)];
+        for (var i = 0; i < series.Length; i++)
+        {
+            var a = start + i * 1000L;
+            long covered = 0, window = 0;
+            foreach (var w in windows)
+            {
+                var from = Math.Max(a, w.From);
+                var to = Math.Min(a + 1000, w.To);
+                if (to <= from) continue;
+                window += to - from;
+                covered += Covered(byTarget[w.Target], from, to);
+            }
+            series[i] = window > 0 ? 100.0 * covered / window : 0;
+        }
+        return series;
+    }
+
     /// <summary>Milliseconds covered by <paramref name="spans"/> (overlaps counted once) inside [from, to).</summary>
     public static long Covered(IEnumerable<EffectSpan> spans, long from, long to)
     {
