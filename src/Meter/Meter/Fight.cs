@@ -116,10 +116,18 @@ public sealed class Combatant(uint entity)
     public readonly Dictionary<(uint Buff, uint Caster), EffectStats> Got = new();
     /// <summary>Every skill use (cast frame) in the fight, in order.</summary>
     public readonly List<CastMark> Casts = new();
+    /// <summary>Damage on each enemy (by entity): the part of a boss's HP (loot needs 5 % of it).</summary>
+    public readonly Dictionary<uint, long> OnEnemy = new();
+
+    public void AddOn(uint enemy, long amount)
+    {
+        if (amount > 0) OnEnemy[enemy] = OnEnemy.GetValueOrDefault(enemy) + amount;
+    }
 
     /// <summary>Takes over everything of <paramref name="o"/> (a summon that was taken for a player).</summary>
     public void Absorb(Combatant o)
     {
+        foreach (var (enemy, amount) in o.OnEnemy) AddOn(enemy, amount);
         Damage += o.Damage;
         Healing += o.Healing;
         Taken += o.Taken;

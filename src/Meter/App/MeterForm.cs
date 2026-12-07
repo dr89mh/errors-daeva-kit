@@ -178,7 +178,10 @@ internal sealed class MeterForm : Form
     /// <summary>In a dungeon or raid between the bosses: the run bar instead of the boss bar.</summary>
     private bool ShowRun => _settings.BossBar && !ShowBoss && _run is not null && _view?.Info.Active != true;
     private int BossH => ShowTest || ShowBoss || ShowRun ? K(20) : 0;
-    private int TabsTop => HeaderH + BossH;
+    /// <summary>Kill bar under the boss bar: a boss with a known enrage timer.</summary>
+    private bool ShowKill => ShowBoss && _settings.EnrageBar && _view?.Info.BossBar?.EnrageSeconds is > 0;
+    private int KillH => ShowKill ? K(20) : 0;
+    private int TabsTop => HeaderH + BossH + KillH;
     private int RowH => K(22);
     private int RowGap => Math.Max(1, K(2));
 
@@ -243,6 +246,7 @@ internal sealed class MeterForm : Form
         if (ShowTest) PaintTest(g);
         else if (ShowBoss) PaintBoss(g, _view!.Info.BossBar!);
         else if (ShowRun) PaintRun(g, _run!);
+        if (ShowKill) PaintKill(g, _view!.Info.BossBar!);
         PaintTabs(g);
         PaintRows(g);
         using var border = new Pen(Theme.Line);
@@ -342,6 +346,90 @@ internal sealed class MeterForm : Form
         if (!b.Dead && hpW < free)
             Theme.StrShadow(g, hp, _fSmall, new Rectangle(pad.X + pctW + K(10), pad.Y, free, pad.Height), Theme.Alpha(Theme.Text, 190),
                 Theme.Left);
+    }
+
+    private static readonly Color Good = Color.FromArgb(150, 230, 170), Bad = Color.FromArgb(255, 140, 140);
+    /// <summary>The DPS of the last 5 s (light blue, apart from the average in white).</summary>
+    private static readonly Color NowColor = Color.FromArgb(140, 200, 255);
+
+    /// <summary>Kill bar: the fight time against the enrage timer (red line). The time gone by, then the time the party
+    /// still needs at its damage (green: kill before the enrage, red: after it). Text: the verdict, the DPS needed for the
+    /// rest of the boss in time and the DPS on the boss of the last 5 s.</summary>
+    private void PaintKill(Graphics g, BossView b)
+    {
+        var r = new Rectangle(0, HeaderH + BossH, ClientSize.Width, KillH);
+        using (var back = new SolidBrush(Theme.Back)) g.FillRectangle(back, r);
+        var track = Rectangle.Inflate(r, -K(4), -Math.Max(1, K(2)));
+        using (var t = new SolidBrush(Theme.Panel)) g.FillRectangle(t, track);
+        var enrage = (double)b.EnrageSeconds!.Value;
+        var elapsed = b.ElapsedSeconds;
+        var active = _view?.Info.Active == true;
+        double? kill = b.Dead ? elapsed : active && b.KillSeconds is { } s && s < 6 * 3600 ? elapsed + s : null;
+        var scale = Math.Max(enrage * 1.15, Math.Max(elapsed, Math.Min(kill ?? 0, enrage * 1.6)));
+        int X(double sec) => track.X + (int)(track.Width * Math.Clamp(sec / scale, 0, 1));
+        var over = !b.Dead && elapsed >= enrage;
+        var inTime = kill is { } k0 && k0 <= enrage;
+        // the time gone by
+        var gone = b.Dead ? Theme.Live : over ? Theme.Danger : Theme.Text;
+        using (var fill = new SolidBrush(Theme.Mix(Theme.Panel, gone, b.Dead ? 0.40 : over ? 0.55 : 0.20)))
+            g.FillRectangle(fill, track.X, track.Y, X(elapsed) - track.X, track.Height);
+        // the time still needed at the party's damage
+        if (!b.Dead && active && kill is { } k && k > elapsed)
+            using (var fill = new SolidBrush(Theme.Mix(Theme.Panel, inTime ? Theme.Live : Theme.Danger, 0.42)))
+                g.FillRectangle(fill, X(elapsed), track.Y, Math.Max(1, X(k) - X(elapsed)), track.Height);
+        // the enrage: a faint line through the text, strong marks at the top and the bottom
+        var lx = X(enrage) - Math.Max(1, K(1));
+        var lw = Math.Max(2, K(2));
+        using (var line = new SolidBrush(Theme.Alpha(Theme.Danger, 110))) g.FillRectangle(line, lx, r.Y, lw, r.Height);
+        using (var mark = new SolidBrush(Theme.Danger))
+        {
+            g.FillRectangle(mark, lx - Math.Max(1, K(1)), r.Y, lw + 2 * Math.Max(1, K(1)), K(4));
+            g.FillRectangle(mark, lx - Math.Max(1, K(1)), r.Bottom - K(4), lw + 2 * Math.Max(1, K(1)), K(4));
+        }
+
+        var pad = Rectangle.Inflate(track, -K(6), 0);
+        string Time(double sec) => Fmt.Duration((long)(sec * 1000));
+        var need = !b.Dead && active && !over ? b.Hp / (enrage - elapsed) : double.NaN;
+        string left;
+        var parts = new List<(string Text, Color Color)>();
+        if (b.Dead)
+        {
+            left = "✔ Killed at " + Time(elapsed);
+            parts.Add((elapsed <= enrage ? Time(enrage - elapsed) + " before the enrage" : Time(elapsed - enrage) + " after the enrage", Theme.Text));
+        }
+        else if (!active)
+        {
+            left = "✖ Wipe at " + Time(elapsed);
+            parts.Add(("enrage " + Time(enrage), Theme.Text));
+        }
+        else if (over)
+        {
+            left = "⚠ Enrage!";
+            parts.Add(("+" + Time(elapsed - enrage), Bad));
+        }
+        else
+        {
+            left = kill is null ? "Enrage in " + Time(enrage - elapsed)
+                : inTime ? "✔ Kill ≈ " + Time(kill.Value)
+                : "✖ Enrage first";
+            parts.Add(("need " + Fmt.Compact(need) + "/s", Theme.Text));
+            if (!double.IsNaN(b.NowDps)) parts.Add(("now " + Fmt.Compact(b.NowDps) + "/s", b.NowDps >= need ? Good : Bad));
+        }
+        var leftColor = left.StartsWith('✔') ? Good : left.StartsWith('✖') || over ? Bad : Theme.Text;
+        var leftW = TextRenderer.MeasureText(left, _fBold).Width;
+        Theme.StrShadow(g, left, _fBold, new Rectangle(pad.X, pad.Y, leftW + K(4), pad.Height), leftColor, Theme.Left);
+        // the right side from the right edge on; what does not fit is dropped from the front
+        var gap = K(10);
+        while (parts.Count > 0 && parts.Sum(p => TextRenderer.MeasureText(p.Text, _fSmall).Width) + gap * (parts.Count - 1) >
+               pad.Width - leftW - K(12))
+            parts.RemoveAt(0);
+        var x = pad.Right;
+        for (var i = parts.Count - 1; i >= 0; i--)
+        {
+            var w = TextRenderer.MeasureText(parts[i].Text, _fSmall).Width;
+            Theme.StrShadow(g, parts[i].Text, _fSmall, new Rectangle(x - w - K(2), pad.Y, w + K(2), pad.Height), parts[i].Color, Theme.Right);
+            x -= w + gap;
+        }
     }
 
     /// <summary>DPS test bar: waiting for the first hit, then the time left filling up, then the result with the best.</summary>
@@ -465,13 +553,17 @@ internal sealed class MeterForm : Form
         _scroll = Math.Clamp(_scroll, 0, Math.Max(0, rows.Count - VisibleRows));
         // debuffs: the bars show the uptime itself (a full bar is all the time)
         var max = Mode == Mode.Debuffs ? MeterEngine.UptimeScale : Math.Max(1, rows.Max(r => r.Value));
-        var showTotal = ClientSize.Width >= K(250);
-        var colShare = K(42);
-        var colTotal = showTotal ? K(52) : 0;
-        var colRate = K(52);
+        // damage tab of a running fight: the DPS of the last 5 s in front of the average
+        var showNow = _settings.ShowNow && Mode == Mode.Damage && rows.Any(x => !double.IsNaN(x.Now));
+        var colNow = showNow ? K(48) : 0;
         // combat power: a column of small boxes in front of the numbers, so the values line up
         var showPower = _settings.ShowPower && rows.Any(x => x.Power > 0);
         var powerW = showPower ? TextRenderer.MeasureText("888.8k", _fPower).Width + K(8) : 0;
+        // the total only when the names keep some room (the 5 s column and the CP boxes take theirs first)
+        var showTotal = ClientSize.Width >= K(250) + colNow + (showPower ? powerW : 0) * (showNow ? 1 : 0);
+        var colShare = K(42);
+        var colTotal = showTotal ? K(52) : 0;
+        var colRate = K(52);
         var state = g.Save();
         g.SetClip(area);
         for (var i = _scroll; i < rows.Count && i < _scroll + VisibleRows + 1; i++)
@@ -495,7 +587,7 @@ internal sealed class MeterForm : Form
             var iconH = r.Height - K(2);
             ClassIcons.Badge(g, row.Class, new Rectangle(tx, r.Y + (r.Height - iconH) / 2, iconH, iconH), K(4));
             tx += iconH + K(5);
-            var numbersW = colRate + colTotal + colShare + K(6);
+            var numbersW = colRate + colTotal + colShare + colNow + K(6);
             var powerSpace = showPower ? powerW + K(6) : 0;
             var nameRect = new Rectangle(tx, r.Y, Math.Max(10, r.Right - numbersW - powerSpace - tx), r.Height);
             var nameFont = row.IsSelf ? _fBold : _fText;
@@ -553,8 +645,12 @@ internal sealed class MeterForm : Form
                     Theme.Alpha(Theme.Text, 215), Theme.Right);
                 continue;
             }
-            Theme.StrShadow(g, Fmt.Pct(row.Share).Replace(" ", ""), _fSmall, new Rectangle(x - colShare, r.Y, colShare, r.Height),
-                Theme.Alpha(Theme.Text, 215), Theme.Right);
+            // boss fights: damage on the boss against its max HP, red below the 5 % loot needs
+            var bossHp = _settings.BossHpShare && !double.IsNaN(row.BossShare);
+            var shareColor = !bossHp || row.Entity == 0 ? Theme.Alpha(Theme.Text, 215)
+                : row.BossShare >= MeterEngine.LootShare ? Good : Bad;
+            Theme.StrShadow(g, Fmt.Pct(bossHp ? row.BossShare : row.Share).Replace(" ", ""), _fSmall,
+                new Rectangle(x - colShare, r.Y, colShare, r.Height), shareColor, Theme.Right);
             x -= colShare;
             if (showTotal)
             {
@@ -563,6 +659,10 @@ internal sealed class MeterForm : Form
                 x -= colTotal;
             }
             Theme.StrShadow(g, Fmt.Compact(row.PerSec), _fBold, new Rectangle(x - colRate, r.Y, colRate, r.Height), Theme.Text, Theme.Right);
+            x -= colRate;
+            if (showNow)
+                Theme.StrShadow(g, double.IsNaN(row.Now) ? "–" : Fmt.Compact(row.Now), _fSmall, new Rectangle(x - colNow, r.Y, colNow, r.Height),
+                    NowColor, Theme.Right);
         }
         g.Restore(state);
         if (rows.Count > VisibleRows)

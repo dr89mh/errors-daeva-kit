@@ -54,7 +54,15 @@ public sealed record CastRow(uint Code, string Name, int Casts, double PerMinute
 
 /// <summary>The boss of a fight: HP left and, while the fight runs, the time the party needs at its current damage on it
 /// (<see cref="KillSeconds"/>, null when unknown or nobody hits it).</summary>
-public sealed record BossView(string Name, long Hp, long MaxHp, double Fraction, bool Dead, double? KillSeconds, double RecentDps);
+public sealed record BossView(string Name, long Hp, long MaxHp, double Fraction, bool Dead, double? KillSeconds, double RecentDps)
+{
+    /// <summary>Enrage timer of the boss in seconds of the fight (<see cref="EnrageTimers"/>), null = unknown.</summary>
+    public int? EnrageSeconds { get; init; }
+    /// <summary>Seconds since the fight began (the time in the meter title).</summary>
+    public double ElapsedSeconds { get; init; }
+    /// <summary>Damage on the boss per second over the last <see cref="MeterEngine.NowSeconds"/> s (NaN: fight over).</summary>
+    public double NowDps { get; init; } = double.NaN;
+}
 
 public sealed record RowView(uint Entity, string Name, int Class, bool IsSelf, long Value, double PerSec, double Share, int Deaths)
 {
@@ -62,6 +70,10 @@ public sealed record RowView(uint Entity, string Name, int Class, bool IsSelf, l
     public long Power { get; init; }
     /// <summary>The player's server, 0 = unknown.</summary>
     public ushort Server { get; init; }
+    /// <summary>Damage tab of a boss fight: damage on the boss against the boss's max HP (loot needs 5 %); NaN otherwise.</summary>
+    public double BossShare { get; init; } = double.NaN;
+    /// <summary>Damage tab of a running fight: damage per second over the last <see cref="MeterEngine.NowSeconds"/> s.</summary>
+    public double Now { get; init; } = double.NaN;
 }
 
 public sealed record FightView(FightInfo Info, Mode Mode, IReadOnlyList<RowView> Rows, long Total, double PerSec);
@@ -173,6 +185,12 @@ public sealed class MeterEngine(GameData data)
     /// <c>report --ttk</c> against 15 boss kills: 20 s is far too jumpy (phases, adds), 90..180 s and the whole fight are
     /// about equal (mean error ~28 % of the time left), 120 s was a bit better.</summary>
     public int KillWindowSeconds { get; set; } = 120;
+
+    /// <summary>"Current DPS": the damage of the last this many seconds.</summary>
+    public const int NowSeconds = 5;
+
+    /// <summary>Loot: a player needs damage on the boss of at least this part of its max HP.</summary>
+    public const double LootShare = 0.05;
 
     /// <summary>A fight without bosses ends after this long without a counted hit.</summary>
     public long QuietMs { get; set; } = 8_000;
@@ -527,7 +545,9 @@ public sealed class MeterEngine(GameData data)
         var second = f.Second(h.TimeMs);
         while (en.PerSecond.Count <= second) en.PerSecond.Add(0);
         en.PerSecond[second] += h.Amount;
-        CombatantOf(f, src).Add(Mode.Damage, h.Skill, h.Amount, h.Flags, second);
+        var dealer = CombatantOf(f, src);
+        dealer.Add(Mode.Damage, h.Skill, h.Amount, h.Flags, second);
+        dealer.AddOn(h.Target, h.Amount);
         Credit(f, src, h, second);
         if (!en.Dead && h.TimeMs > f.LastMs) f.LastMs = h.TimeMs;
     }
@@ -1358,26 +1378,47 @@ public sealed class MeterEngine(GameData data)
         // buffs: the part of the party's damage that was dealt under someone's buffs and debuffs
         var total = mode == Mode.Buffs ? f.Players.Values.Sum(c => c.Damage) : players.Sum(c => c.Value(mode));
         var rows = new List<RowView>();
-        long otherValue = 0;
+        long otherValue = 0, otherBoss = 0;
         var others = 0;
+        // damage tab: each player's damage on the boss against its max HP (loot), and the damage of the last seconds
+        var boss = mode == Mode.Damage && f.Id != Total && f.TestSeconds == 0 ? MainBoss(f) : null;
+        var damage = mode == Mode.Damage && f.Id != Total;
         foreach (var c in players)
         {
             var share = total > 0 ? c.Value(mode) / (double)total : 0;
+            var onBoss = boss is null ? 0 : c.OnEnemy.GetValueOrDefault(boss.Entity);
             // skill effects whose player is unknown (their cast was not in the stream): one line instead of many
             if (!c.IsSelf && c.Name is null && _e.Name(c.Entity) is null && share < 0.01 && f.Players.Count > 2)
             {
                 otherValue += c.Value(mode);
+                otherBoss += onBoss;
                 others++;
                 continue;
             }
             rows.Add(new RowView(c.Entity, NameOf(c), ClassOf(c), c.IsSelf, c.Value(mode), c.Value(mode) / seconds, share, c.Deaths)
-                { Power = _e.Power(c.Entity), Server = _e.Server(c.Entity) });
+            {
+                Power = _e.Power(c.Entity), Server = _e.Server(c.Entity),
+                BossShare = boss is null ? double.NaN : onBoss / (double)boss.MaxHp,
+                Now = damage ? RecentRate(f, c.Series(Mode.Damage), NowSeconds) : double.NaN,
+            });
         }
         rows.Sort((a, b) => b.Value != a.Value ? b.Value.CompareTo(a.Value) : string.Compare(a.Name, b.Name, StringComparison.CurrentCulture));
         if (others > 0)
             rows.Add(new RowView(0, L.T($"Others ({others})", $"Sonstige ({others})"), 0, false, otherValue, otherValue / seconds,
-                total > 0 ? otherValue / (double)total : 0, 0));
+                total > 0 ? otherValue / (double)total : 0, 0) { BossShare = boss is null ? double.NaN : otherBoss / (double)boss.MaxHp });
         return new FightView(info, mode, rows, total, total / seconds);
+    }
+
+    /// <summary>Amount per second over the last <paramref name="seconds"/> s of a running fight (NaN when it is over).</summary>
+    private double RecentRate(Fight f, List<long> series, int seconds)
+    {
+        if (!f.Active) return double.NaN;
+        var first = f.Second(Math.Max(_now - seconds * 1000L, f.StartMs));
+        var last = f.Second(_now);
+        long sum = 0;
+        for (var i = first; i <= last && i < series.Count; i++) sum += series[i];
+        var span = (_now - (f.StartMs + first * 1000L)) / 1000.0;
+        return span >= 1 ? sum / span : double.NaN;
     }
 
     private FightInfo Info(Fight f)
@@ -1400,8 +1441,7 @@ public sealed class MeterEngine(GameData data)
     /// to kill it at the damage of the last <see cref="KillWindowSeconds"/> seconds.</summary>
     private BossView? BossOf(Fight f)
     {
-        var bosses = f.Enemies.Values.Where(e => e.Boss && e.MaxHp > 0).ToList();
-        var boss = bosses.Where(e => !e.Dead).MaxBy(e => e.Damage) ?? bosses.MaxBy(e => e.Damage);
+        var boss = MainBoss(f);
         if (boss is null) return null;
         // the HP the game sends; before the first update: what the counted damage left
         var hp = boss.Dead ? 0 : boss.Hp >= 0 ? Math.Min(boss.Hp, boss.MaxHp) : Math.Max(0, boss.MaxHp - boss.Damage);
@@ -1421,7 +1461,19 @@ public sealed class MeterEngine(GameData data)
                 if (rate > 0) eta = hp / rate;
             }
         }
-        return new BossView(boss.Name ?? "Boss", hp, boss.MaxHp, Math.Clamp(hp / (double)boss.MaxHp, 0, 1), boss.Dead, eta, rate);
+        return new BossView(boss.Name ?? "Boss", hp, boss.MaxHp, Math.Clamp(hp / (double)boss.MaxHp, 0, 1), boss.Dead, eta, rate)
+        {
+            EnrageSeconds = EnrageTimers.Of(boss.Code),
+            ElapsedSeconds = f.DurationMs(_now) / 1000.0,
+            NowDps = boss.Dead ? double.NaN : RecentRate(f, boss.PerSecond, NowSeconds),
+        };
+    }
+
+    /// <summary>The boss of a fight: the living one the party hit hardest, else the one hit hardest (null: none with HP).</summary>
+    private static Enemy? MainBoss(Fight f)
+    {
+        var bosses = f.Enemies.Values.Where(e => e.Boss && e.MaxHp > 0).ToList();
+        return bosses.Where(e => !e.Dead).MaxBy(e => e.Damage) ?? bosses.MaxBy(e => e.Damage);
     }
 
     /// <summary>Name to show: the character name (streamer mode: class and number), else "You" or class and id.</summary>

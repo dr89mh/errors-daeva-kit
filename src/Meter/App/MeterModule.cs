@@ -446,6 +446,33 @@ internal sealed class MeterModule : IKitModule
                 _settings.Save();
                 Meter.ApplySettings();
             }, _settings.BossBar));
+            items.Add(Item("Enrage bar (kill in time? Ludra: 10 min)", () =>
+            {
+                _settings.EnrageBar = !_settings.EnrageBar;
+                _settings.Save();
+                Meter.Refresh(force: true);
+            }, _settings.EnrageBar));
+            items.Add(Choice("Time to kill from the DPS of", new[]
+                {
+                    ("the last 5 s", 5), ("the last 30 s", 30), ("the last 2 min (steadiest)", 120), ("the whole fight", 0),
+                }, _settings.KillWindow,
+                v =>
+                {
+                    _settings.KillWindow = v;
+                    _settings.Apply(Engine);
+                }));
+            items.Add(Item("Boss fights: % of the boss's max HP (loot needs 5 %)", () =>
+            {
+                _settings.BossHpShare = !_settings.BossHpShare;
+                _settings.Save();
+                Meter.Refresh(force: true);
+            }, _settings.BossHpShare));
+            items.Add(Item("Current DPS (last 5 s, light blue)", () =>
+            {
+                _settings.ShowNow = !_settings.ShowNow;
+                _settings.Save();
+                Meter.Refresh(force: true);
+            }, _settings.ShowNow));
             items.Add(Item("Combat power (CP) after the names", () =>
             {
                 _settings.ShowPower = !_settings.ShowPower;

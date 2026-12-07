@@ -45,6 +45,23 @@ the skill icons from NCSOFT's official game data server (can be switched off).
   the boss over the last two minutes. On 15 recorded boss kills about half of the estimates were within ±25 % of the
   real time; it gets better the steadier the fight. Once you have killed the boss, the bar also shows your best kill
   time ("PB"). Menu → *Boss bar (HP and time to kill)* switches it off (the HP is then in the header).
+  *Time to kill from the DPS of* picks the damage the estimate uses: the last 5 s, 30 s, 2 min (the default, the
+  steadiest) or the whole fight.
+- **Loot share:** in a boss fight the percentage of each row is that player's damage **on the boss** against the
+  boss's **max HP**: green from 5 %, red below. Loot needs 5 % of the boss's HP, and this number never drops: a player
+  who died keeps it while the others finish the boss (the part of the party's damage would shrink). Damage on adds
+  does not count. Menu → *Boss fights: % of the boss's max HP (loot needs 5 %)* switches back to the part of the
+  party's damage.
+- **Current DPS:** while a fight runs, the damage tab has a light blue column with each player's DPS of the **last 5
+  seconds**, in front of the average in white (menu: *Current DPS (last 5 s, light blue)*). When the meter is narrow,
+  the total column makes room for it.
+- **Enrage bar:** for a boss with a known enrage timer (so far **Eternal Ludra: 10:00**, every difficulty) a second
+  bar under the boss bar. The grey part is the fight time, the red marks are the enrage, the coloured part is the time
+  the party still needs at its damage: green **✔ Kill ≈ 7:40** before the enrage, red **✖ Enrage first** after it.
+  On the right **need 188k/s** (the boss's HP left divided by the time until the enrage) and **now 416k/s** (the
+  party's damage on the boss of the last 5 s; green when it is enough, red when not). After the fight: *✔ Killed at
+  6:13 · 3:46 before the enrage* or *✖ Wipe at …*. Menu: *Enrage bar (kill in time? Ludra: 10 min)*. More bosses go
+  into `src/Meter/Meter/EnrageTimers.cs`.
 - **Fights are found by themselves.** Every boss gets its own fight. A fight ends when all enemies are dead or nothing
   hits for a few seconds (a boss fight: 25 s, so phases without damage stay one fight).
 - **Switched on later:** the game sends the zone, a boss (and every monster) and the players only once, when you enter
@@ -133,8 +150,9 @@ right of the meter are: menu, new fight, lock (clicks go to the game), hide.
 In the menu: *Show meter* / *Hide meter*, *New fight*, *Clear all fights*, *Copy summary* (the top 12 rows of the tab
 as text), *Raid analysis (strengths and weaknesses) …*, *History and personal bests …*, *Lock (clicks go to the
 game)*, *Opacity* (100 % to 40 %), *Text size* (80 % to 150 %), *Fight ends after* (4 to 30 s without a hit, 8 s by
-default), *Boss bar (HP and time to kill)*, *Streamer mode (no player names)*, *Show ping* and *Skill icons in the
-details*. The menu inside the meter also has *Errors Daeva Kit …* (opens the kit window) and *Switch the DPS meter
+default), *Boss bar (HP and time to kill)*, *Enrage bar (kill in time? Ludra: 10 min)*, *Time to kill from the DPS
+of*, *Boss fights: % of the boss's max HP (loot needs 5 %)*, *Current DPS (last 5 s, light blue)*, *Streamer mode (no
+player names)*, *Show ping* and *Skill icons in the details*. The menu inside the meter also has *Errors Daeva Kit …* (opens the kit window) and *Switch the DPS meter
 off*.
 
 **Skill icons** are loaded once from NCSOFT's game data server (`assets.playnccdn.com`) and kept in

@@ -44,6 +44,15 @@ public sealed class Settings
     public bool ShowPing { get; set; } = true;
     /// <summary>Install new versions from GitHub by itself (never during a fight or inside an instance).</summary>
     public bool AutoUpdate { get; set; } = true;
+    /// <summary>Boss fights: the percentage of a row is the damage on the boss against its max HP (loot needs 5 %),
+    /// otherwise the part of the party's damage.</summary>
+    public bool BossHpShare { get; set; } = true;
+    /// <summary>Damage tab of a running fight: the DPS of the last 5 s as a column of its own.</summary>
+    public bool ShowNow { get; set; } = true;
+    /// <summary>Bosses with a known enrage timer: a bar whether the party kills it in time.</summary>
+    public bool EnrageBar { get; set; } = true;
+    /// <summary>Time to kill from the damage of the last this many seconds (0: since the pull).</summary>
+    public int KillWindow { get; set; } = 120;
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
@@ -72,6 +81,7 @@ public sealed class Settings
     {
         engine.QuietMs = Math.Clamp(QuietSeconds, 3, 60) * 1000L;
         engine.Streamer = Streamer;
+        engine.KillWindowSeconds = Math.Clamp(KillWindow, 0, 600);
         L.Lang = Language;
     }
 }
