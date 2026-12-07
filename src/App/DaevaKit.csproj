@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Errors Daeva Kit: one program for the Aion 2 tools of the guild Error (DPS meter, raid announcer, cube radar,
+       ping), every part can be switched on and off. One capture feeds all of them. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>DaevaKit</AssemblyName>
+    <RootNamespace>DaevaKit</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>Errors Daeva Kit</Product>
+    <AssemblyTitle>Errors Daeva Kit for Aion 2</AssemblyTitle>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>assets\daevakit.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Core\CubeRadar.Core.csproj" />
+    <ProjectReference Include="..\Kit\DaevaKit.Kit.csproj" />
+    <ProjectReference Include="..\Meter\DpsMeter.csproj" />
+    <ProjectReference Include="..\Ansager\RaidAnsager.csproj" />
+    <ProjectReference Include="..\Radar\CubeRadar.Cli.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="assets\daevakit.ico" LogicalName="daevakit.ico" />
+    <EmbeddedResource Include="assets\errorx.png" LogicalName="errorx.png" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The cube radar as a module of the Daeva Kit (plus its developer commands: "DaevaKit radar …"). -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>cuberadar</AssemblyName>
+    <Version>0.11.1</Version>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Product>Cube Radar</Product>
+    <AssemblyTitle>Cube Radar</AssemblyTitle>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WinForms is only used by the overlay; keep its names (Orientation, Timer, …) out of the global namespace. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Core\CubeRadar.Core.csproj" />
+    <ProjectReference Include="..\Kit\DaevaKit.Kit.csproj" />
+    <InternalsVisibleTo Include="DaevaKit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The default config is carried inside and unpacked to %LOCALAPPDATA%\CubeRadar\app (see AppPaths). -->
+    <EmbeddedResource Include="config\*.json" LogicalName="config/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="assets\cuberadar.ico" LogicalName="cuberadar.ico" />
+  </ItemGroup>
+
+</Project>

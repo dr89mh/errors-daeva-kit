@@ -1,0 +1,212 @@
+# DPS meter
+
+A module of the [Errors Daeva Kit](../../README.md).
+
+A damage meter overlay for Aion 2, in the style of NotMeter and A2Tools: damage, **buffs**, healing and damage taken
+per player, the **boss HP with an estimated time to kill**, and a click on a player opens their **skill, rotation,
+buff and death details**. After the raid, the **raid analysis** shows every member's strengths and weaknesses. It only
+reads the network traffic of Aion 2 (Npcap, like Wireshark) and changes nothing in the game. It goes online only to
+fetch the new packet table from GitHub after a game patch (off when the kit's automatic updates are off) and to load
+the skill icons from NCSOFT's official game data server (can be switched off).
+
+![Meter overlay](meter.png) ![Buffs tab of the meter](meter-buffs.png)
+
+![Skill details of a player](details.png)
+
+![Buffs and debuffs a player gave](details-buffs.png)
+
+![Rotation of a player](details-rotation.png)
+
+![The last seconds before a death](details-deaths.png)
+
+![Raid analysis: strengths and weaknesses of every member](analysis.png)
+
+![Raid analysis: progress and DPS per pull](analysis-group.png)
+
+*Player names in the images are made up.*
+
+- **Meter:** a row per player with the class icon of the game and one colour per class, with DPS, total, share and
+  deaths. Your own row has a gold edge and a bold name. Tabs for damage, buffs, healing and damage taken. A click on
+  the fight title picks the fight: the current one, all fights together, or an earlier one (finished boss fights are
+  marked ✔ killed or ✖ with the HP left).
+- **Boss bar:** the boss HP in % and as numbers, and **"kill in ≈ 2:02"**: the HP left divided by the party's damage on
+  the boss over the last two minutes. On 15 recorded boss kills about half of the estimates were within ±25 % of the
+  real time; it gets better the steadier the fight. Once you have killed the boss, the bar also shows your best kill
+  time ("PB"). Menu → *Boss bar (HP and time to kill)* switches it off (the HP is then in the header).
+- **Fights are found by themselves.** Every boss gets its own fight. A fight ends when all enemies are dead or nothing
+  hits for a few seconds.
+- **Buffs:** the second tab ranks the players by the party damage dealt while their party buffs were up (in % of the
+  party's damage). In the details, *Buffs* lists every buff and debuff a player gave, with kind (party, debuff),
+  targets, uptime, how often it was applied and the party damage dealt while it was up; *Buffs received* lists what
+  was on the player (from the party, their own, enemy debuffs) and their own damage while it was up.
+- **Skill details:** tiles (damage, DPS, share, hits, crit, back attack, perfect, double, multi hit, max hit, deaths),
+  DPS over the fight (5-second average, the dashed line is the average), and a table of every skill **with its in-game
+  icon** and share, DPS, hits, crit %, back %, perfect %, double %, multi hit %, average, max and misses. Click a
+  column header to sort. Damage over time has its own row ("(DoT)"). ◀ ▶ steps through the players of the fight.
+- **Rotation:** when the player used which skill, one lane per skill over the fight, with casts, casts per minute and
+  the average gap. Good for comparing with a stronger player of the same class.
+- **Deaths:** for every death the last 10 seconds before it: hits and heals with source, amount and the HP after, the
+  killing blow and how often the player died to what. Known boss mechanics are named ("Tornado", "Stomp and spikes")
+  and marked as avoidable.
+- **Dungeon runs:** in a dungeon a bar under the header shows the run time, bosses killed (x of y), wipes and your
+  best run there. Boss kills and runs are kept in a history; a new personal best shows a notification, and the boss
+  bar shows the best kill time of that boss.
+- **Raid analysis** (menu → *Raid analysis (strengths and weaknesses) …*, or *Raid analysis* on the meter's card in
+  the kit window): for the current session (*This session*) or a recording (*Open recording …*, e.g. of the
+  [raid announcer](../ansager/README.md); the file dialog starts in its recordings folder), per boss or all bosses
+  together:
+  - *Members*: every member with DPS rank, active time, own deaths, mechanic hits, crit, back attacks and up to four
+    strengths and weaknesses with a tip, e.g. "Damage 18 % below the class average → compare the rotation tab with a
+    stronger player of the class", "Died 5× to Stomp and spikes → dodge or block", "Sprint Mantra often down (69 %
+    uptime)", "No own death in 12 pulls".
+  - *Deaths*: deaths by cause, with the group mechanics the whole raid has to solve, and the own deaths per member.
+  - *Group*: the boss HP left after every pull (the progress of the evening) and every member's DPS per pull.
+  - *History & bests*: best kill per boss, your best DPS and the last boss fights.
+  - **Copy for Discord** (short Markdown text) and **Save as HTML** (one page to share).
+
+  Fair to the players: deaths in a wipe (after most of the raid is dead) and deaths by group mechanics are not held
+  against anyone; DPS counts only while the player was alive and is compared with the same class (or the raid
+  median); players who were barely there are left out of the ranking. The mechanic names come from the raid
+  announcer (`src/Meter/data/mechanics.json`).
+- **Streamer mode** (menu → *Streamer mode (no player names)*): other players appear as class and number ("Cleric 2"),
+  you as "You", in the meter, the details, the analysis and the copied texts.
+- **Ping** to the game server, in the meter's header next to the fight time: green below 80 ms, yellow below 150 ms,
+  red above. Menu → *Show ping* switches it off. The kit's Ping module shows the same value in a separate small box.
+- **Summons, traps and effects** (spirits, Bittercold Wind, Divine Aura …) count for the player who cast them.
+- **Checked against the game:** on recordings of dungeon runs and the Ludra raid, the damage counted on a boss matches
+  the HP it lost to 100.0–100.5 % (the rest is the overkill of the last hit).
+
+> **Warning:** According to another tool author, NCSOFT support considers software that reads game data a violation of
+> the terms of service. **Use at your own risk.**
+
+## Switching it on
+
+In the kit window, turn on the switch on the **DPS meter** card. It is already on at the first start. How to install
+the kit (and Npcap) is described on the [main page](../../README.md).
+
+Play Aion 2 in **borderless window** mode; exclusive fullscreen hides overlays. If the game was already running,
+change the zone or teleport once so the meter sees your character.
+
+The meter appears at the top right of the screen as soon as the module is on. While it is on, its card in the kit
+window has the buttons *Show meter* / *Hide meter*, *Raid analysis* and *History & bests*. In the quick bar, a click
+on **DPS** switches the meter on or off.
+
+The meter's menu is in four places:
+
+- a right-click in the meter, or the menu button in its header;
+- the **⋯** button on the meter's card in the kit window;
+- the **DPS meter** submenu in the kit's tray menu (it also has *Switched on*);
+- a right-click on **DPS** in the quick bar.
+
+| Key | Effect |
+|---|---|
+| Ctrl+Alt+D | show / hide the meter |
+| Ctrl+Alt+N | new fight |
+| Ctrl+Alt+L | lock / unlock (locked, clicks go through the meter to the game) |
+
+The keys work only while the module is on. If another program already uses one of them, the meter leaves that key out.
+
+Drag the header to move, drag the edges to resize, use the mouse wheel to scroll the rows. The buttons at the top
+right of the meter are: menu, new fight, lock (clicks go to the game), hide.
+
+In the menu: *Show meter* / *Hide meter*, *New fight*, *Clear all fights*, *Copy summary* (the top 12 rows of the tab
+as text), *Raid analysis (strengths and weaknesses) …*, *History and personal bests …*, *Lock (clicks go to the
+game)*, *Opacity* (100 % to 40 %), *Text size* (80 % to 150 %), *Fight ends after* (4 to 30 s without a hit, 8 s by
+default), *Boss bar (HP and time to kill)*, *Streamer mode (no player names)*, *Show ping* and *Skill icons in the
+details*. The menu inside the meter also has *Errors Daeva Kit …* (opens the kit window) and *Switch the DPS meter
+off*.
+
+**Skill icons** are loaded once from NCSOFT's game data server (`assets.playnccdn.com`) and kept in
+`%APPDATA%\DpsMeter\icons` (about 10 KB each). Menu → *Skill icons in the details* switches them off.
+
+**Settings and the error log** are in `%APPDATA%\DpsMeter`; in the kit window, **Folders ▾** → *DPS meter (fights,
+history, settings)* opens it. If something goes wrong, the file `errors.log` from this folder helps. Settings, history
+and names of the former standalone `DpsMeter.exe` are in the same folder and stay as they are.
+
+**Updates:** the meter has no updater of its own; it is updated with the kit (*Automatic updates* and *Check for
+updates* in the kit window). The kit does not install an update while the meter sees a fight or you are in a dungeon
+or raid.
+
+## Who is counted
+
+- You always, with your summons, traps and effects.
+- In dungeons and raids every player of the instance.
+- In the open world your party and force members (the game sends their HP), and other players on enemies you are
+  fighting yourself.
+
+Player names are kept for 6 hours (`%APPDATA%\DpsMeter\names.json`): after the meter or the kit restarts, the players
+around you have their names again instead of a class and number such as "Cleric #1234".
+
+**Limits:** Healing is less exact than damage: known heal skills and heals over time count, shields and potions do not.
+Hits of an effect whose cast was not seen (e.g. the meter was switched on mid-fight) are shown as "Others".
+
+**Buffs:** the game sends who has which buff from whom and for how long, but not how strong it is. So the meter shows
+uptime and the damage dealt *while* a buff was up, not the extra damage the buff caused. The buff ranking counts only
+party buffs, each hit once per player who had a buff on the attacker; debuffs on enemies (including damage over time
+and taunts) are listed in the details but not ranked, as they would push everything else aside. Debuff uptime is
+measured on the boss (the most damaged enemy) while it was fought.
+
+## After a game update
+
+The packet ids (opcodes) of the game are in `src/Meter/opcodes.json`. When a game patch changes them, the meter loads
+the new table from this repository by itself (at the start and every 6 hours, as long as the kit's automatic updates
+are on), without a new program version. Your own table in `%APPDATA%\DpsMeter\opcodes.json` (same format, only the
+changed ids) wins over both.
+
+## Testing without the game
+
+```
+DaevaKit replay <file.pcapng> --only meter [--speed 4]
+                                       play a recording in the meter
+DaevaKit meter report <file.pcapng …> [--skills] [--buffs] [--ttk] [--deaths] [--min 20] [--diag]
+                                       every fight as text, boss damage against boss HP;
+                                       --buffs buffs and debuffs, --ttk time to kill against the kill,
+                                       --deaths the last seconds before every death
+DaevaKit meter analysis <file.pcapng …> [--boss name] [--markdown] [--html file] [--images folder]
+                        [--pulls] [--anonymous]
+                                       raid analysis: strengths and weaknesses of every member
+DaevaKit meter preview <file.pcapng> [--fight N] [--player name] [--buffer name] [--at seconds]
+                       [--out folder] [--anonymous]
+                                       meter and details as PNG images
+```
+
+- `report --min 20`: fights shorter than this many seconds are left out (boss fights are always shown).
+- `analysis --images folder`: the four tabs of the analysis window as PNG; `--pulls`: one line per pull.
+- `preview --at seconds`: stops the replay that many seconds into the fight, to show a running fight with the boss bar;
+  `--out`: the output folder (default: a `vorschau` folder next to the recording).
+- `--anonymous`: made-up names, as in streamer mode.
+
+Recordings of the [raid announcer](../ansager/README.md) (`%APPDATA%\RaidAnsager\captures`) and of the
+[cube radar](../radar/GUIDE.md) (`%LOCALAPPDATA%\CubeRadar\captures`) work as they are.
+
+## Code
+
+How to build the kit is described on the [main page](../../README.md). Capture, TCP reassembly and framing come from
+the shared core in `src/Core`, which started as the core of the cube radar ([technical notes](../radar/TECHNICAL.md)).
+
+| Path | Content |
+|---|---|
+| `src/Meter/Protocol/CombatDecoder.cs` | frames → events: hit `04 38` (amount, crit, back/front, perfect, double, multi, block/parry), damage/heal over time `05 38`, cast `02 38`, spawn with owner `41 36`, death `04 8D`, HP `00 8D`, zone `01 40`, buffs `2A 38` / `2B 38`, buff ended `0E 92`, party / force HP `1B 92` / `2B 96`, pong `03 36` |
+| `src/Meter/opcodes.json` | the packet ids above; the meter loads newer versions from GitHub (`src/Meter/App/OpcodeUpdate.cs`) |
+| `src/Meter/App/MeterModule.cs` | the meter as a kit module: start and stop, hotkeys, menu, card buttons |
+| `src/Meter/Meter/RaidAnalysis.cs` | the raid analysis: strengths and weaknesses, deaths by cause, pulls |
+| `src/Meter/App/AnalysisForm.cs`, `src/Meter/App/RaidText.cs`, `src/Meter/App/RaidHtml.cs` | the analysis window, as Discord text and as HTML page |
+| `src/Meter/App/History.cs` | boss kills and dungeon runs, personal bests (`%APPDATA%\DpsMeter\history`) |
+| `src/Meter/Meter/Buffs.cs` | buff and debuff intervals, uptime |
+| `src/Meter/Meter/Entities.cs` | players, summons and effects and who they belong to |
+| `src/Meter/Meter/MeterEngine.cs` | fight detection, counting rules, views for the windows |
+| `src/Meter/App/MeterForm.cs`, `src/Meter/App/DetailForm.cs` | the meter overlay with the boss bar, the skill and buff details |
+| `src/Meter/App/SkillIcons.cs` | skill icons from the game data CDN, cached locally |
+| `src/Meter/App/ClassIcons.cs`, `src/Meter/assets/classes/` | class icons of the game, embedded in the program |
+| `src/Meter/data/` | skill, NPC and dungeon names and the icon table, built with `tools/meter/make_data.py`; `mechanics.json`: boss mechanics from the raid announcer |
+
+## License
+
+GPL-3.0. Skill, NPC and dungeon data come from
+[cyberbadger6969/aion2-dps-meter](https://github.com/cyberbadger6969/aion2-dps-meter) (GPL-3.0), which takes them from
+[A2Tools-DPS-Meter](https://github.com/taengu/A2Tools-DPS-Meter) (GPL-3.0). Packet layouts come from aion2-dps-meter and
+HamMeter-Aion2; the buff layouts from [aion2dps](https://github.com/TheLoop705/aion2dps) and
+[AIon2-Dps-Meter](https://github.com/Kuroukihime/AIon2-Dps-Meter) (both GPL-3.0), checked against own recordings.
+Skill icons are not part of this repository: the program loads them from NCSOFT's game data server, the icon names
+follow A2Tools-DPS-Meter. The class icons in `src/Meter/assets/classes` are the official ones of the game, taken from
+[HamMeter-Aion2](https://github.com/NennMichSchinken/HamMeter-Aion2). Game content, names and icons belong to NCSOFT.

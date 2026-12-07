@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/App/DaevaKit.csproj" />
+    <Project Path="src/Kit/DaevaKit.Kit.csproj" />
+    <Project Path="src/Core/CubeRadar.Core.csproj" />
+    <Project Path="src/Meter/DpsMeter.csproj" />
+    <Project Path="src/Ansager/RaidAnsager.csproj" />
+    <Project Path="src/Radar/CubeRadar.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CubeRadar.Tests/CubeRadar.Tests.csproj" />
+  </Folder>
+</Solution>

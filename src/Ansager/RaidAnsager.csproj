@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The raid announcer as a module of the Daeva Kit. -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>RaidAnsager</AssemblyName>
+    <RootNamespace>RaidAnsager</RootNamespace>
+    <Version>0.8.0</Version>
+    <Product>Raid announcer</Product>
+    <AssemblyTitle>Raid announcer for Aion 2 (Errors Daeva Kit)</AssemblyTitle>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Keep WinForms names (Timer, Orientation, ...) out of the global namespace; UI files import them explicitly. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Capture, TCP reassembly and framing come from the Cube Radar core. -->
+    <ProjectReference Include="..\Core\CubeRadar.Core.csproj" />
+    <ProjectReference Include="..\Kit\DaevaKit.Kit.csproj" />
+    <InternalsVisibleTo Include="DaevaKit" />
+    <PackageReference Include="System.Speech" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="mods\*.json" LogicalName="mods/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="data\*.json" LogicalName="data/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="assets\ansager.ico" LogicalName="ansager.ico" />
+  </ItemGroup>
+
+</Project>

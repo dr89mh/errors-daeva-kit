@@ -1,0 +1,22 @@
+{
+  "version": "2026-12-07",
+  "comment": "Opcodes of the game frames the meter reads, as the two bytes on the wire. The meter loads this file from GitHub (if automatic updates are on) when its version is newer than the built-in one; %APPDATA%\\DpsMeter\\opcodes.json overrides both.",
+  "opcodes": {
+    "Zone": "01 40",
+    "UserState": "4A 36",
+    "SelfInfo": "33 36",
+    "PlayerInfo": "45 36",
+    "Spawn": "41 36",
+    "Cast": "02 38",
+    "Hit": "04 38",
+    "Dot": "05 38",
+    "RemainHp": "00 8D",
+    "Kill": "04 8D",
+    "Buffs": "2A 38",
+    "Buff": "2B 38",
+    "BuffEnd": "0E 92",
+    "PartyHp": "1B 92",
+    "ForceHp": "2B 96",
+    "Pong": "03 36"
+  }
+}

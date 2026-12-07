@@ -1,0 +1,89 @@
+using System.Drawing;
+using System.Windows.Forms;
+using SharpPcap;
+
+namespace DaevaKit.Kit;
+
+/// <summary>
+/// One part of the Daeva Kit (DPS meter, raid announcer, cube radar, ping …) that can be switched on and off.
+/// <see cref="Start"/>, <see cref="Stop"/> and everything with windows run on the UI thread;
+/// <see cref="OnPacket"/> runs on the capture thread, only between Start and Stop.
+/// </summary>
+public interface IKitModule
+{
+    /// <summary>Key in the settings ("meter", "ansager", "radar", "ping").</summary>
+    string Id { get; }
+
+    string Name { get; }
+
+    string Description { get; }
+
+    /// <summary>The module's symbol (any size, drawn scaled).</summary>
+    Image Icon { get; }
+
+    bool Running { get; }
+
+    /// <summary>One line for the module card: what it is doing right now.</summary>
+    string Status { get; }
+
+    /// <summary>In a fight or a dungeon: an update must not restart the program now.</summary>
+    bool Busy { get; }
+
+    void Start(IKitHost host);
+
+    void Stop();
+
+    void OnPacket(RawCapture raw, string iface, string? desc);
+
+    /// <summary>The main buttons on the module card while it runs.</summary>
+    IReadOnlyList<KitAction> Actions { get; }
+
+    /// <summary>The module's own settings and commands (tray menu and the ⋯ button of the card).</summary>
+    void FillMenu(ToolStripItemCollection items);
+
+}
+
+public sealed record KitAction(string Label, Action Run);
+
+/// <summary>What the kit offers the modules.</summary>
+public interface IKitHost
+{
+    /// <summary>Packets come from the network card (not from a recording).</summary>
+    bool Live { get; }
+
+    /// <summary>File name of the recording being played, null live.</summary>
+    string? ReplayName { get; }
+
+    /// <summary>The recording has been played to the end.</summary>
+    bool ReplayFinished { get; }
+
+    /// <summary>The clock of the game: wall clock live, the capture time during a replay.</summary>
+    long Now();
+
+    /// <summary>A game connection has been recognised.</summary>
+    bool Connected { get; }
+
+    /// <summary>Capture state in the current language ("reading on Ethernet", "Aion 2 is not running" …).</summary>
+    string CaptureStatus { get; }
+
+    /// <summary>A capture problem the user has to solve (Npcap missing, adapter error).</summary>
+    bool CaptureProblem { get; }
+
+    /// <summary>Round trip to the game server in ms, NaN when unknown.</summary>
+    double PingMs { get; }
+
+    /// <summary>The kit's "automatic updates": modules fetch data from the internet (e.g. new opcode tables) only while on.</summary>
+    bool AutoUpdate { get; }
+
+    /// <summary>A notification at the tray icon.</summary>
+    void Notify(string title, string text, ToolTipIcon icon = ToolTipIcon.Info);
+
+    /// <summary>Opens the kit window.</summary>
+    void ShowHub();
+
+    /// <summary>Ends the program.</summary>
+    void Exit();
+
+    /// <summary>Switches a module off (from its own menu).</summary>
+    void Disable(string moduleId);
+}

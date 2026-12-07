@@ -1,0 +1,149 @@
+# Errors Daeva Kit
+
+One program for the Aion 2 tools of the guild **Error**. It bundles a DPS meter, a raid announcer, a cube radar and a
+ping display. You switch every module on and off on its own; all of them read the game traffic through **one** shared
+capture.
+
+![The kit window](docs/kit.png)
+
+![The quick bar at the top of the screen](docs/quickbar.png)
+
+| Module | What it does |
+|---|---|
+| **DPS meter** | Damage, healing, buffs and deaths of every player, boss HP with the time to kill, skill and rotation details, history with personal bests and a raid analysis with strengths and weaknesses ([details](docs/meter/README.md)) |
+| **Raid announcer** | Calls out boss attacks with voice and countdown bars (Ludra, Ketu, Rahu, dungeon bosses) and records raids for the analysis ([details](docs/ansager/README.md), [mods](docs/ansager/MODS.md)) |
+| **Cube radar** | Hidden cubes nearby on a mini radar with an arrow to the nearest one, plus enemy players with faction and PvP rank ([guide](docs/radar/GUIDE.md), [technical notes](docs/radar/TECHNICAL.md)) |
+| **Ping** | A small box with your ping to the game server, always on top |
+
+At the first start the DPS meter and the raid announcer are on, the radar and the ping are off.
+
+## Install
+
+1. Install **Npcap**: <https://npcap.com/#download>, with the default options. The kit uses it to read the network
+   traffic of Aion 2, read-only (like Wireshark).
+2. Download `DaevaKit.exe` from the [latest release](https://github.com/dr89mh/errors-daeva-kit/releases/latest) and
+   put it in a folder of its own, e.g. `C:\Games\DaevaKit\`. Not under "Program Files": the kit could not update
+   itself there.
+3. Start it. Windows SmartScreen warns the first time ("Unknown publisher"): **More info → Run anyway**.
+
+## Using the kit
+
+- **Kit window:** one card per module with an on/off switch, buttons for the most common actions and a **⋯** menu with
+  all of the module's settings. At the bottom: **Quick bar ▾**, **Start with Windows**, **Show this window at start**,
+  **Automatic updates**, **Check for updates**, **Folders ▾** and **Exit the kit**.
+- **Quick bar:** a slim, see-through bar at the top of the screen.
+  - Click a module to switch it on or off. Modules that are on are lit and underlined in red.
+  - Right-click a module for its menu.
+  - The red X opens the kit window.
+  - Drag the bar to move it.
+  - By default it only shows while Aion 2 (or a window of the kit) is in front. **Quick bar ▾** switches it to
+    "Always show" or "Hide the quick bar", and puts it back at the top of the screen.
+- **Notification area** (red X, bottom right):
+  - A left click opens the kit window.
+  - A right click opens the menu with every module and its settings.
+
+Closing the window does not end the kit; use **Exit the kit** or **Exit** in the tray menu.
+
+## Moving over from the single programs
+
+The kit replaces `DpsMeter.exe`, `RaidAnsager.exe` and `Cube Radar.exe`.
+
+- **Settings, fight logs, history, mods and radar sightings are kept.** The kit uses the same folders as the old
+  programs (see below) and gives the old German file names English ones at the first start.
+- If old programs still run when the kit starts, the kit offers to close them. They would read the same traffic and
+  take the same hotkeys.
+- If you started the old programs with Windows: switch their autostart off and tick **Start with Windows** in the kit.
+  Then the old exe files can go.
+
+## Hotkeys
+
+| Keys | Module | Action |
+|---|---|---|
+| Ctrl+Alt+D | DPS meter | show / hide the meter |
+| Ctrl+Alt+N | DPS meter | new fight |
+| Ctrl+Alt+L | DPS meter | lock / unlock (locked, clicks go through to the game) |
+| Ctrl+Alt+O | Raid announcer | move the overlay (drag it, then Ctrl+Alt+O again) |
+| Ctrl+Alt+M | Raid announcer | mute on/off |
+| Ctrl+Alt+T | Raid announcer | test callout |
+| Ctrl+Alt+K | Raid announcer | mark the last boss attack as important |
+| Ctrl+Shift+F10 | Cube radar | overlay on/off |
+| Ctrl+Shift+F11 | Cube radar | settings |
+| Ctrl+Shift+F12 | Cube radar | change zoom |
+| Ctrl+Shift+Del | Cube radar | hide the nearest cube |
+
+The hotkeys only work while their module is on.
+
+## Admin rights
+
+The kit needs no admin rights. The only exception is the radar with both settings **Hide in menus (while the mouse
+pointer is visible)** and **Start with admin rights so Alt is recognised**. Aion 2 runs as administrator, so only a
+program with admin rights can see that you hold Alt in the game. With both on, the kit restarts itself with admin
+rights (Windows asks).
+
+## Updates
+
+The kit looks for a new version at the start and every 6 hours. It installs it only when no fight is running and you
+are not in a dungeon or raid, then restarts. Switch this off with **Automatic updates** in the kit window; **Check for
+updates** does it by hand.
+
+## Where the data is
+
+| Folder | Content |
+|---|---|
+| `%APPDATA%\DaevaKit` | the kit's settings (which modules are on, window and bar positions), `errors.log` |
+| `%APPDATA%\DpsMeter` | DPS meter: settings, history, personal bests, learned names, `errors.log` |
+| `%APPDATA%\RaidAnsager` | raid announcer: fight logs, captures, own mods, `errors.log` |
+| `%LOCALAPPDATA%\CubeRadar` | cube radar: settings, sightings (`radar.db`), recordings (deleted after the set number of days) |
+
+**Folders ▾** in the kit window opens each of them.
+
+## Internet
+
+The kit only reads and sends nothing to the game. It goes online only:
+
+- for updates (GitHub), which you can switch off;
+- for the raid announcer, when you choose **Upload logs for the timers** yourself (see its
+  [README](docs/ansager/README.md)).
+
+## Problems
+
+- **"Aion 2 is not running" / "waiting for the game connection"** in the window's header: the game is not connected
+  to the game server yet. **"no network adapter carries the game connection (VPN?)"** usually means that a VPN routes
+  the game. Switch the VPN off for Aion 2.
+- **A module does not start:** the kit shows a message and writes the error to `%APPDATA%\DaevaKit\errors.log`. Send
+  this file along.
+- **No sound from the announcer:** muted (Ctrl+Alt+M)? Test with Ctrl+Alt+T. Windows needs an English voice
+  (Settings → Time & language → Speech → Add voices).
+
+## For developers
+
+```
+DaevaKit                                  start (window, quick bar and icon in the notification area)
+DaevaKit replay <file.pcapng> [--speed 4] [--only meter,ansager,radar,ping]
+                                          play a recording in the switched-on modules
+DaevaKit meter …                          commands of the DPS meter (report, analysis, preview …)
+DaevaKit ansager …                        commands of the raid announcer (analyze, preview, check …)
+DaevaKit radar …                          commands of the cube radar (dump, census, devices …)
+```
+
+Building: .NET 10 SDK, `dotnet build DaevaKit.slnx`; tests with `dotnet test tests/CubeRadar.Tests` and
+`python -m unittest discover -s tests`. `publish.cmd` builds `dist\DaevaKit.exe` as one file.
+
+| Folder | Content |
+|---|---|
+| `src/App` | the kit: one capture for all modules, window, quick bar, tray, updates, ping module |
+| `src/Kit` | the interface between the kit and its modules (`IKitModule`, `IKitHost`) |
+| `src/Core` | capture, TCP and frame decoding, radar engine (shared core) |
+| `src/Meter`, `src/Ansager`, `src/Radar` | the three big modules |
+| `tests`, `fixtures` | tests of the core and the radar |
+| `tools` | helper scripts (game data, icons, logo, radar analyses) |
+| `server/upload-worker` | upload service of the raid announcer (Cloudflare Worker) |
+
+A module gets every packet of the shared capture (`OnPacket`) and builds its own view from it. Switching on and off
+works at run time; a module that is off holds nothing open (no windows, hotkeys or files).
+
+The radar's research log of the game protocol is in [docs/radar/FINDINGS.md](docs/radar/FINDINGS.md).
+
+License: GPL-3.0, see [LICENSE](LICENSE). Parts are derived from
+[cyberbadger6969/aion2-dps-meter](https://github.com/cyberbadger6969/aion2-dps-meter); derived files say so in their
+header.

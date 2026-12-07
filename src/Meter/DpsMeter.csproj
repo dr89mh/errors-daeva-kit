@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The DPS meter as a module of the Daeva Kit. -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>DpsMeter</AssemblyName>
+    <RootNamespace>DpsMeter</RootNamespace>
+    <Version>0.4.0</Version>
+    <Product>DPS meter</Product>
+    <AssemblyTitle>DPS meter for Aion 2 (Errors Daeva Kit)</AssemblyTitle>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Keep WinForms names (Timer, Orientation, ...) out of the global namespace; UI files import them explicitly. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Capture, TCP reassembly, framing and LZ4 bundles come from the Cube Radar core. -->
+    <ProjectReference Include="..\Core\CubeRadar.Core.csproj" />
+    <ProjectReference Include="..\Kit\DaevaKit.Kit.csproj" />
+    <InternalsVisibleTo Include="DaevaKit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="data\*.json" LogicalName="data/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="opcodes.json" LogicalName="opcodes.json" />
+    <EmbeddedResource Include="assets\meter.ico" LogicalName="meter.ico" />
+    <EmbeddedResource Include="assets\classes\*.png" LogicalName="classes/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

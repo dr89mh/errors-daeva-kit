@@ -1,0 +1,83 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using DaevaKit.Kit;
+
+namespace DaevaKit;
+
+internal static class Program
+{
+    public static string Version => typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0";
+
+    [DllImport("kernel32.dll")]
+    private static extern bool AttachConsole(int processId);
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        // the downloaded new version, started by the old one to put itself in its place
+        if (args.Length > 0 && args[0] == Updater.InstallFlag) return Updater.RunInstaller(args[1..]);
+        var afterUpdate = args.Contains(Updater.AfterUpdateFlag);
+        var minimized = args.Contains("--minimized");
+        args = args.Where(a => a != Updater.AfterUpdateFlag && a != "--minimized").ToArray();
+
+        var settings = KitSettings.Load();
+        var cmd = args.Length > 0 ? args[0].ToLowerInvariant() : "";
+        switch (cmd)
+        {
+            case "":
+                return KitApp.Run(settings, replay: null, afterUpdate: afterUpdate, minimized: minimized);
+            case "replay":
+            case "wiedergabe":
+            {
+                if (args.Length < 2) return Usage();
+                var speed = 1.0;
+                string[]? only = null;
+                for (var i = 2; i < args.Length - 1; i++)
+                {
+                    if (args[i] == "--speed" && double.TryParse(args[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var s)) speed = s;
+                    if (args[i] is "--only" or "--module" or "--nur") only = args[i + 1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                }
+                return KitApp.Run(settings, new ReplayRequest(args[1], speed, only), afterUpdate: false, minimized: false);
+            }
+            // the commands of the modules (reports, previews, analysis …): output in the console
+            case "meter":
+                Console();
+                return DpsMeter.Program.Cli(args[1..]);
+            case "ansager":
+                Console();
+                return RaidAnsager.Program.Cli(args[1..]);
+            case "radar":
+                Console();
+                CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
+                CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+                return CubeRadar.Cli.RadarCli.Run(args[1..]);
+            default:
+                return Usage();
+        }
+    }
+
+    private static void Console()
+    {
+        AttachConsole(-1);
+        System.Console.OutputEncoding = System.Text.Encoding.UTF8;
+        System.Console.WriteLine();
+    }
+
+    private static int Usage()
+    {
+        Console();
+        System.Console.WriteLine($"""
+            Errors Daeva Kit {Version}
+              DaevaKit                                  start (window, quick bar and icon in the notification area)
+              DaevaKit replay <file.pcapng> [--speed 4] [--only meter,ansager,radar,ping]
+                                                        play a recording in the switched-on modules (for testing)
+              DaevaKit meter …                          commands of the DPS meter (report, analysis, preview …)
+              DaevaKit ansager …                        commands of the raid announcer (analyze, preview, check …)
+              DaevaKit radar …                          commands of the cube radar (dump, census, devices …)
+            """);
+        return 2;
+    }
+}
+
+/// <summary>Play a recording instead of reading the network.</summary>
+internal sealed record ReplayRequest(string File, double Speed, string[]? Only);

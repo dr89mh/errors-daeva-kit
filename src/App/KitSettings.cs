@@ -1,0 +1,100 @@
+using System.Text.Json;
+using DaevaKit.Kit;
+
+namespace DaevaKit;
+
+/// <summary>Where the kit keeps its own files. The modules keep theirs where they always were (see README).</summary>
+internal static class KitPaths
+{
+    public static string Root { get; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DaevaKit");
+
+    public static string Settings => Path.Combine(Root, "settings.json");
+
+    public static string ErrorLog => Path.Combine(Root, "errors.log");
+
+    /// <summary>The first test builds used German file names; take those files over once.</summary>
+    public static void MoveOldFiles() =>
+        KitFiles.MoveOld(Root, ("einstellungen.json", "settings.json"), ("fehler.log", "errors.log"));
+}
+
+/// <summary>The kit's settings: which modules are on, quick bar, window positions, updates.</summary>
+internal sealed class KitSettings
+{
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    /// <summary>Module id → switched on. Missing ids take the default of the module.</summary>
+    public Dictionary<string, bool> Modules { get; set; } = new();
+
+    public bool AutoUpdate { get; set; } = true;
+
+    /// <summary>Open the kit window at start (off: only the tray icon, e.g. when started with Windows).</summary>
+    public bool ShowWindowAtStart { get; set; } = true;
+
+    public int? HubX { get; set; }
+    public int? HubY { get; set; }
+
+    /// <summary>The quick bar: "game" (only while Aion 2 or the kit is in front), "always" or "off".</summary>
+    public string Bar { get; set; } = QuickBar.ModeGame;
+
+    public int? BarX { get; set; }
+    public int? BarY { get; set; }
+
+    public int? PingX { get; set; }
+    public int? PingY { get; set; }
+    public bool PingLocked { get; set; }
+
+    public bool Enabled(string id, bool fallback) => Modules.TryGetValue(id, out var on) ? on : fallback;
+
+    public static KitSettings Load()
+    {
+        KitPaths.MoveOldFiles();
+        try
+        {
+            if (File.Exists(KitPaths.Settings))
+                return JsonSerializer.Deserialize<KitSettings>(File.ReadAllText(KitPaths.Settings), Json) ?? new KitSettings();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            KitLog.Write("settings", ex);
+        }
+        return new KitSettings();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(KitPaths.Root);
+            var tmp = KitPaths.Settings + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
+            File.Move(tmp, KitPaths.Settings, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            KitLog.Write("settings", ex);
+        }
+    }
+}
+
+/// <summary>Errors of the kit itself (the modules write into their own logs).</summary>
+internal static class KitLog
+{
+    private static readonly object Gate = new();
+
+    public static void Write(string where, Exception ex)
+    {
+        try
+        {
+            lock (Gate)
+            {
+                Directory.CreateDirectory(KitPaths.Root);
+                File.AppendAllText(KitPaths.ErrorLog, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{where}] Version {Program.Version}\n{ex}\n\n");
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // nowhere to write: give up quietly
+        }
+    }
+}

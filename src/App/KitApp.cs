@@ -1,0 +1,609 @@
+using System.Diagnostics;
+using System.Drawing;
+using System.Windows.Forms;
+using CubeRadar.Cli;
+using CubeRadar.Core.Capture;
+using CubeRadar.Core.Dump;
+using CubeRadar.Core.Protocol;
+using DaevaKit.Kit;
+using DpsMeter.App;
+using DpsMeter.Protocol;
+using Microsoft.Win32;
+using SharpPcap;
+
+namespace DaevaKit;
+
+/// <summary>
+/// The kit: one capture (or replay) whose packets go to every switched-on module, the tray icon, the kit window and the
+/// updater. Modules are started and stopped on the UI thread; the capture thread only calls the running ones.
+/// </summary>
+internal sealed class KitApp : ApplicationContext, IKitHost
+{
+    /// <summary>Held while the live kit runs: one at a time, and the update installer waits for it.</summary>
+    public const string LiveMutex = "ErrorsDaevaKit.Live";
+
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunValue = "ErrorsDaevaKit";
+
+    private readonly KitSettings _settings;
+    private readonly ReplayRequest? _replay;
+    private readonly ReplayClock _clock;
+    private readonly IKitModule[] _modules;
+    private readonly List<IKitModule> _running = new();
+    private readonly object _gate = new();
+    private readonly Control _ui = new();
+    private readonly NotifyIcon _tray;
+    private readonly ContextMenuStrip _menu;
+    private readonly HubForm _hub;
+    private readonly QuickBar _bar;
+    private readonly System.Windows.Forms.Timer _timer;
+    private readonly DumpSession _session;
+    private readonly PingMeter _ping = new();
+    private readonly CancellationTokenSource _cts = new();
+    private LiveSniffer? _sniffer;
+    private Updater? _updater;
+    private volatile string _capture = "starting";
+    private volatile bool _connected;
+    private bool _exiting;
+
+    public static int Run(KitSettings settings, ReplayRequest? replay, bool afterUpdate, bool minimized)
+    {
+        ApplicationConfiguration.Initialize();
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => KitLog.Write("UI", e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => KitLog.Write("crash", (Exception)e.ExceptionObject);
+
+        using var single = new Mutex(true, replay is null ? LiveMutex : "ErrorsDaevaKit.Replay." + Environment.ProcessId, out var first);
+        if (!first)
+        {
+            MessageBox.Show("The Daeva Kit is already running (icon in the notification area, bottom right).", KitText.AppName, MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            return 1;
+        }
+        if (replay is null && !LiveSniffer.IsNpcapInstalled())
+        {
+            var answer = MessageBox.Show("Npcap is not installed. The Daeva Kit uses it to read the network traffic of Aion 2 " +
+                    "(read only, like Wireshark).\n\nOpen npcap.com now? Run the installer with its default options, then start the kit again.",
+                KitText.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (answer == DialogResult.Yes) KitText.Open("https://npcap.com/#download");
+            return 3;
+        }
+        if (replay is not null && !File.Exists(replay.File))
+        {
+            MessageBox.Show("File not found: " + replay.File, KitText.AppName, MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return 2;
+        }
+        if (replay is null)
+        {
+            CloseOldPrograms();
+            // the radar overlay sees Alt in the game (which runs as administrator) only with admin rights
+            if (settings.Enabled("radar", false) && !Elevation.IsElevated && RadarModule.WantsAdmin())
+            {
+                single.ReleaseMutex();
+                if (Elevation.TryRestartElevated(Environment.GetCommandLineArgs().Skip(1))) return 0;
+                if (!single.WaitOne(0)) return 1;
+            }
+        }
+        using var kit = new KitApp(settings, replay, afterUpdate, minimized);
+        Application.Run(kit);
+        return 0;
+    }
+
+    /// <summary>The former single programs read the same traffic and take the same hotkeys: offer to close them.</summary>
+    private static void CloseOldPrograms()
+    {
+        var names = new (string Process, string Label)[]
+        {
+            ("DpsMeter", "DPS-Meter"), ("RaidAnsager", "Raid-Ansager"), ("Cube Radar", "Cube Radar"), ("cuberadar", "Cube Radar"),
+        };
+        var found = names.SelectMany(n => Process.GetProcessesByName(n.Process).Select(p => (p, n.Label))).ToList();
+        if (found.Count == 0) return;
+        var list = string.Join(", ", found.Select(f => f.Label).Distinct());
+        var answer = MessageBox.Show($"These programs are still running: {list}.\n\nThe Daeva Kit replaces them (they would read the same traffic and take " +
+                "the same hotkeys). Close them now?",
+            KitText.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (answer != DialogResult.Yes) return;
+        // the radar closes properly on its quit signal; the others have no window to close, they are ended
+        try
+        {
+            if (EventWaitHandle.TryOpenExisting(@"Local\CubeRadar.Quit", out var quit))
+                using (quit)
+                    quit.Set();
+        }
+        catch (UnauthorizedAccessException) { }
+        foreach (var (p, _) in found)
+        {
+            try
+            {
+                if (!p.ProcessName.Contains("radar", StringComparison.OrdinalIgnoreCase) || !p.WaitForExit(5000)) p.Kill();
+                p.WaitForExit(5000);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            finally
+            {
+                p.Dispose();
+            }
+        }
+    }
+
+    private KitApp(KitSettings settings, ReplayRequest? replay, bool afterUpdate, bool minimized)
+    {
+        _settings = settings;
+        _replay = replay;
+        _ui.CreateControl();
+        _clock = new ReplayClock(live: replay is null);
+        _modules = [new MeterModule(), new RaidAnsager.App.AnsagerModule(), new RadarModule(), new PingModule(settings)];
+
+        // the kit's own look at the traffic: is the game connected, and the ping
+        _session = new DumpSession(OpcodeBook.Empty, new DumpOptions { WriteHeartbeats = false }, jsonlPath: null);
+        var pong = new List<GameEvent>();
+        _session.Tap = (GameFlow flow, in FrameMeta meta, ReadOnlySpan<byte> body) =>
+        {
+            if (Op.KindOf(meta.Opcode) != Frame.Pong || !Live) return;
+            pong.Clear();
+            CombatDecoder.Decode(meta.Opcode, body, flow.TimeMs, pong);
+            foreach (var e in pong)
+                if (e is PongEvent p) _ping.OnPong(p.Echoed);
+        };
+        _session.FlowLocked += _ => _connected = true;
+
+        _menu = Theme.Menu();
+        _menu.Opening += (_, _) => BuildMenu();
+        _tray = new NotifyIcon
+        {
+            Icon = AppIcon(SystemInformation.SmallIconSize.Width),
+            Text = KitText.AppName,
+            Visible = true,
+            ContextMenuStrip = _menu,
+        };
+        _tray.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) ShowHub();
+        };
+        _hub = new HubForm(this, _modules, _settings);
+        _bar = new QuickBar(this, _modules, _settings);
+
+        foreach (var m in _modules)
+            if (replay?.Only is { } only ? only.Contains(m.Id, StringComparer.OrdinalIgnoreCase) : _settings.Enabled(m.Id, DefaultOn(m.Id)))
+                StartModule(m, announce: false);
+
+        if (replay is null)
+        {
+            _sniffer = new LiveSniffer(new LiveSnifferOptions());
+            _sniffer.PacketArrived += (raw, dev) => OnPacket(raw, dev.Name, LiveSniffer.Describe(dev));
+            _sniffer.StatusChanged += s => _capture = s;
+            _sniffer.Start();
+            if (afterUpdate)
+                Notify($"Updated to version {Program.Version}",
+                    "What's new: see the releases page.");
+            if (Environment.ProcessPath is { } exe && Updater.Allowed(exe)) StartUpdater(exe);
+        }
+        else
+        {
+            _capture = "replay";
+            _ = Task.Run(() => Replay(replay), _cts.Token).ContinueWith(t =>
+            {
+                if (t.Exception is { } ex) KitLog.Write("replay", ex);
+                _clock.Finished = true;
+            }, TaskScheduler.Default);
+        }
+
+        _timer = new System.Windows.Forms.Timer { Interval = 1000 };
+        _timer.Tick += (_, _) => OnTick();
+        _timer.Start();
+
+        if (replay is not null || (!minimized && _settings.ShowWindowAtStart)) _hub.Show();
+        if (replay is not null && Environment.GetEnvironmentVariable("DAEVAKIT_TEST_SHOT") is { Length: > 0 } shot) TestShot(shot);
+    }
+
+    /// <summary>For tests of a replay: a picture of the kit window after a few seconds, then quit.</summary>
+    private void TestShot(string path)
+    {
+        var seconds = int.TryParse(Environment.GetEnvironmentVariable("DAEVAKIT_TEST_DELAY"), out var s) ? s : 8;
+        var timer = new System.Windows.Forms.Timer { Interval = seconds * 1000 };
+        timer.Tick += (_, _) =>
+        {
+            timer.Dispose();
+            try
+            {
+                _hub.RefreshCards();
+                _hub.Update();
+                using var bmp = new Bitmap(_hub.Width, _hub.Height);
+                _hub.DrawToBitmap(bmp, new Rectangle(Point.Empty, _hub.Size)); // the window may be behind others
+                bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                _bar.UpdateState(false);
+                using var bar = new Bitmap(_bar.Width, _bar.Height);
+                _bar.DrawToBitmap(bar, new Rectangle(Point.Empty, _bar.Size));
+                bar.Save(Path.ChangeExtension(path, null) + "-bar.png", System.Drawing.Imaging.ImageFormat.Png);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                KitLog.Write("test shot", ex);
+            }
+            ExitThread();
+        };
+        timer.Start();
+    }
+
+    private static bool DefaultOn(string id) => id is "meter" or "ansager";
+
+    public static Icon AppIcon(int size)
+    {
+        using var s = typeof(KitApp).Assembly.GetManifestResourceStream("daevakit.ico");
+        return s is null ? SystemIcons.Application : new Icon(s, size, size);
+    }
+
+    // ----- packets ---------------------------------------------------------------------------------------------------
+
+    private void OnPacket(RawCapture raw, string iface, string? desc)
+    {
+        try
+        {
+            _session.OnPacket(raw, iface, desc);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            KitLog.Write("packet", ex);
+        }
+        lock (_gate)
+        {
+            foreach (var m in _running)
+            {
+                try
+                {
+                    m.OnPacket(raw, iface, desc);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    KitLog.Write("packet " + m.Id, ex); // one module's bad packet must not stop the others
+                }
+            }
+        }
+    }
+
+    private void Replay(ReplayRequest r)
+    {
+        var real = Stopwatch.StartNew();
+        long? first = null;
+        CaptureFileSource.ReadAll(r.File, raw =>
+        {
+            var ms = (long)raw.Timeval.Seconds * 1000 + (long)raw.Timeval.MicroSeconds / 1000;
+            if (first is null)
+            {
+                first = ms;
+                _clock.Start(ms, r.Speed);
+            }
+            if (r.Speed > 0)
+            {
+                var wait = (ms - first.Value) / r.Speed - real.ElapsedMilliseconds;
+                if (wait > 1) _cts.Token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(Math.Min(wait, 60_000)));
+            }
+            OnPacket(raw, "replay", null);
+        }, _cts.Token);
+    }
+
+    // ----- modules ---------------------------------------------------------------------------------------------------
+
+    public bool IsRunning(IKitModule m)
+    {
+        lock (_gate) return _running.Contains(m);
+    }
+
+    public void SetEnabled(IKitModule m, bool on)
+    {
+        if (on == IsRunning(m)) return;
+        if (on) StartModule(m, announce: true);
+        else StopModule(m);
+        if (_replay is null)
+        {
+            _settings.Modules[m.Id] = on;
+            _settings.Save();
+        }
+        _hub.RefreshCards();
+        _bar.UpdateState(false);
+    }
+
+    private void StartModule(IKitModule m, bool announce)
+    {
+        try
+        {
+            m.Start(this);
+            lock (_gate) _running.Add(m);
+            if (announce && m.Id == "radar" && !Elevation.IsElevated && RadarModule.WantsAdmin())
+                Notify(m.Name, "The radar wants admin rights to see Alt in the game: start the kit again (Windows asks).");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            KitLog.Write("start " + m.Id, ex);
+            try { m.Stop(); }
+            catch (Exception stop) when (stop is not OutOfMemoryException) { KitLog.Write("stop " + m.Id, stop); }
+            Notify(KitText.AppName, $"{m.Name} could not start: {ex.Message}",
+                ToolTipIcon.Error);
+        }
+    }
+
+    private void StopModule(IKitModule m)
+    {
+        lock (_gate) _running.Remove(m); // no packet reaches it any more
+        try
+        {
+            m.Stop();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            KitLog.Write("stop " + m.Id, ex);
+        }
+    }
+
+    // ----- IKitHost --------------------------------------------------------------------------------------------------
+
+    public bool Live => _replay is null;
+
+    public string? ReplayName => _replay is null ? null : Path.GetFileName(_replay.File);
+
+    public bool ReplayFinished => _clock.Finished;
+
+    public long Now() => _clock.Now();
+
+    public bool Connected => _connected;
+
+    public double PingMs => _ping.Ms;
+
+    public bool CaptureProblem
+    {
+        get
+        {
+            var s = _capture;
+            return s.StartsWith("Npcap", StringComparison.Ordinal) || s.StartsWith("capture error", StringComparison.Ordinal) ||
+                   s.StartsWith("no Npcap adapter", StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>The capture state in the current language.</summary>
+    public string CaptureStatus
+    {
+        get
+        {
+            if (_replay is not null)
+                return _clock.Finished
+                    ? "replay finished"
+                    : $"replay ×{_replay.Speed:0.#}: " + ReplayName;
+            var s = _capture;
+            return s switch
+            {
+                "starting" => "starting …",
+                "stopped" => "stopped",
+                "AION 2 is not running" => "Aion 2 is not running",
+                "waiting for the game to connect" => "waiting for the game connection",
+                _ when s.StartsWith("AION 2 not running", StringComparison.Ordinal) => "Aion 2 is not running",
+                _ when s.StartsWith("no game connection", StringComparison.Ordinal) => "no game connection",
+                _ when s.StartsWith("capturing on", StringComparison.Ordinal) =>
+                    (_connected ? "connected (" : "reading (") + s["capturing on ".Length..] + ")",
+                _ when s.StartsWith("Npcap is not installed", StringComparison.Ordinal) => "Npcap missing (npcap.com)",
+                _ when s.StartsWith("capture error", StringComparison.Ordinal) =>
+                    "capture error: " + s["capture error: ".Length..],
+                _ when s.StartsWith("no Npcap adapter", StringComparison.Ordinal) =>
+                    "no network adapter carries the game connection (VPN?)",
+                _ => s,
+            };
+        }
+    }
+
+    public void Notify(string title, string text, ToolTipIcon icon = ToolTipIcon.Info) => OnUi(() =>
+    {
+        if (!_exiting) _tray.ShowBalloonTip(5000, title, text, icon);
+    });
+
+    public void ShowHub() => OnUi(() =>
+    {
+        if (_exiting) return;
+        _hub.RefreshCards();
+        _hub.Show();
+        if (_hub.WindowState == FormWindowState.Minimized) _hub.WindowState = FormWindowState.Normal;
+        _hub.Activate();
+    });
+
+    public void Exit() => OnUi(ExitThread);
+
+    /// <summary>After a card action: states and buttons may have changed.</summary>
+    public void RefreshHub() => OnUi(() =>
+    {
+        if (!_exiting && _hub.Visible) _hub.RefreshCards();
+    });
+
+    public void Disable(string moduleId) => OnUi(() =>
+    {
+        if (_modules.FirstOrDefault(m => m.Id == moduleId) is { } m) SetEnabled(m, false);
+    });
+
+    private void OnUi(Action action)
+    {
+        if (_ui.IsDisposed) return;
+        if (_ui.InvokeRequired) _ui.BeginInvoke(action);
+        else action();
+    }
+
+    // ----- tray, settings --------------------------------------------------------------------------------------------
+
+    private void OnTick()
+    {
+        var text = KitText.AppName + (_replay is not null ? " – " + ReplayName : _connected ? " – connected" : "");
+        if (_tray.Text != text) _tray.Text = text.Length > 63 ? text[..63] : text;
+        if (_hub.Visible) _hub.RefreshStatus();
+    }
+
+    private void BuildMenu()
+    {
+        _menu.Items.Clear();
+        ToolStripMenuItem Item(string text, Action action, bool check = false)
+        {
+            var item = new ToolStripMenuItem(text) { Checked = check };
+            item.Click += (_, _) => action();
+            return item;
+        }
+        _menu.Items.Add(new ToolStripMenuItem($"{KitText.AppName} {Program.Version}") { Enabled = false });
+        _menu.Items.Add(new ToolStripMenuItem(CaptureStatus) { Enabled = false });
+        _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add(Item("Open the kit window", ShowHub));
+        _menu.Items.Add(new ToolStripSeparator());
+        foreach (var m in _modules)
+        {
+            var on = IsRunning(m);
+            var parent = new ToolStripMenuItem(m.Name) { Checked = on };
+            parent.DropDown.Renderer = _menu.Renderer;
+            if (parent.DropDown is ToolStripDropDownMenu dd)
+            {
+                dd.ShowImageMargin = false;
+                dd.ShowCheckMargin = true;
+            }
+            parent.DropDownItems.Add(Item("Switched on", () => SetEnabled(m, !on), on));
+            if (on)
+            {
+                parent.DropDownItems.Add(new ToolStripSeparator());
+                var items = new ToolStripMenuItem().DropDownItems; // filled by the module, then moved over
+                m.FillMenu(items);
+                foreach (var item in items.Cast<ToolStripItem>().ToList()) parent.DropDownItems.Add(item);
+            }
+            _menu.Items.Add(parent);
+        }
+        _menu.Items.Add(new ToolStripSeparator());
+        var bar = new ToolStripMenuItem("Quick bar");
+        bar.DropDown.Renderer = _menu.Renderer;
+        FillBarMenu(bar.DropDownItems);
+        _menu.Items.Add(bar);
+        _menu.Items.Add(Item("Start with Windows", () => SetAutostart(!Autostart), Autostart));
+        if (_updater is not null)
+        {
+            _menu.Items.Add(Item("Automatic updates", () => SetAutoUpdate(!_settings.AutoUpdate),
+                _settings.AutoUpdate));
+            _menu.Items.Add(Item(_updater.Available is { } r
+                ? $"Install update {r.Version.ToString(3)} now"
+                : "Check for updates", UpdateClicked));
+        }
+        _menu.Items.Add(Item("Exit", ExitThread));
+        // the submenus get the dark look as well
+        foreach (var item in _menu.Items.OfType<ToolStripMenuItem>())
+            foreach (var sub in item.DropDownItems.OfType<ToolStripMenuItem>().Where(s => s.HasDropDownItems))
+                sub.DropDown.Renderer = _menu.Renderer;
+    }
+
+    /// <summary>The quick bar's options, for the tray menu, the kit window and the bar itself.</summary>
+    public void FillBarMenu(ToolStripItemCollection items)
+    {
+        foreach (var (mode, text) in new[]
+                 {
+                     (QuickBar.ModeGame, "Show while Aion 2 is in front"), (QuickBar.ModeAlways, "Always show"),
+                     (QuickBar.ModeOff, "Hide the quick bar"),
+                 })
+            items.Add(new ToolStripMenuItem(text, null, (_, _) =>
+            {
+                _settings.Bar = mode;
+                _settings.Save();
+            }) { Checked = _settings.Bar == mode });
+        items.Add(new ToolStripSeparator());
+        items.Add(new ToolStripMenuItem("Reset the bar's position (top of the screen)", null, (_, _) => _bar.ResetPosition()));
+    }
+
+    public bool AutoUpdate => _settings.AutoUpdate;
+
+    public bool CanUpdate => _updater is not null;
+
+    public void SetAutoUpdate(bool on)
+    {
+        _settings.AutoUpdate = on;
+        _settings.Save();
+    }
+
+    public bool Autostart
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+            return key?.GetValue(RunValue) is string;
+        }
+    }
+
+    public void SetAutostart(bool on)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+            if (on && Environment.ProcessPath is { } exe) key.SetValue(RunValue, $"\"{exe}\" --minimized");
+            else key.DeleteValue(RunValue, throwOnMissingValue: false);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
+        {
+            KitLog.Write("autostart", ex);
+        }
+    }
+
+    private void StartUpdater(string exe)
+    {
+        _updater = new Updater(_settings, exe, busy: () => _modules.Any(m => IsRunning(m) && m.Busy), quit: Exit);
+        _updater.Found += r => Notify(
+            $"Version {r.Version.ToString(3)} is available",
+            _settings.AutoUpdate
+                ? "It installs itself as soon as you are not in a fight or a dungeon."
+                : "Right-click the icon → Install update.");
+        _updater.Installing += r => Notify(KitText.AppName,
+            $"Installing version {r.Version.ToString(3)} …");
+        _updater.Failed += reason => Notify("Update failed", reason, ToolTipIcon.Warning);
+        _updater.Start();
+    }
+
+    public async void UpdateClicked()
+    {
+        if (_updater is null) return;
+        if (_updater.Available is null)
+        {
+            if (!await _updater.CheckAsync())
+                Notify(KitText.AppName, $"You have the latest version ({Program.Version}).");
+            return;
+        }
+        if (_updater.Available is { Installable: false } page)
+        {
+            KitText.Open(page.PageUrl);
+            return;
+        }
+        await _updater.InstallAsync(); // quits on success; Failed shows the reason otherwise
+    }
+
+    protected override void ExitThreadCore()
+    {
+        if (_exiting) return;
+        _exiting = true;
+        _timer.Stop();
+        _cts.Cancel();
+        _sniffer?.Stop();
+        _updater?.Dispose();
+        foreach (var m in _modules.Where(IsRunning).ToList()) StopModule(m);
+        _hub.SaveBounds();
+        _bar.Hide();
+        _settings.Save();
+        _tray.Visible = false;
+        base.ExitThreadCore();
+    }
+
+    private bool _disposed;
+
+    /// <summary>Runs once: WinForms disposes the context after Application.Run, and the caller's using does it again.</summary>
+    protected override void Dispose(bool disposing)
+    {
+        if (_disposed) return;
+        _disposed = true;
+        if (disposing)
+        {
+            _timer.Dispose();
+            _tray.Dispose();
+            _menu.Dispose();
+            _sniffer?.Dispose();
+            _session.Dispose();
+            _hub.Dispose();
+            _bar.Dispose();
+            _ui.Dispose();
+            _cts.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}
