@@ -43,6 +43,22 @@ public interface IKitModule
 
 }
 
+/// <summary>
+/// A module that reads the game the whole time the kit runs, also while it is switched off, so that its data is complete
+/// when it is switched on (the DPS meter switched on in the middle of a boss fight has the whole fight).
+/// <see cref="Prepare"/> runs once on the UI thread before any module starts, <see cref="Collect"/> on the capture
+/// thread for every packet (switched on or off; <see cref="IKitModule.OnPacket"/> then gets nothing extra to do),
+/// <see cref="Shutdown"/> once when the kit closes, after the module was stopped.
+/// </summary>
+public interface IKitCollector
+{
+    void Prepare(IKitHost host);
+
+    void Collect(RawCapture raw, string iface, string? desc);
+
+    void Shutdown();
+}
+
 public sealed record KitAction(string Label, Action Run);
 
 /// <summary>The character logged in: name, class id (11..19, 0 unknown) and combat power (0 unknown).</summary>

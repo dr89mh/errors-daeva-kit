@@ -64,9 +64,11 @@ the skill icons from NCSOFT's official game data server (can be switched off).
   into `src/Meter/Meter/EnrageTimers.cs`.
 - **Fights are found by themselves.** Every boss gets its own fight. A fight ends when all enemies are dead or nothing
   hits for a few seconds (a boss fight: 25 s, so phases without damage stay one fight).
-- **Switched on later:** the game sends the zone, a boss (and every monster) and the players only once, when you enter
-  or they come into view. The kit keeps them while the meter is off, so a meter switched on in a dungeon, even in the
-  middle of a boss fight, knows the boss and you and does not cut the fight into pieces.
+- **Always counting:** the meter reads the game the whole time the kit runs, also while it is switched off. Switched on
+  in the middle of a boss fight it has the whole fight from the pull, and every fight before since the kit started
+  (with the raid analysis); boss kills and personal bests go into the history either way. Switching it off only closes
+  the windows; the module card then says *off · still counts the fights in the background*. Test with a replay:
+  `DAEVAKIT_TEST_LATE_START=1` switches the modules on only after the recording was played.
 - **Buffs:** the second tab ranks the players by the party damage dealt while their party buffs were up (in % of the
   party's damage). In the details, *Buffs* lists every buff and debuff a player gave, with kind (party, debuff),
   targets, uptime, how often it was applied and the party damage dealt while it was up; *Buffs received* lists what

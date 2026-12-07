@@ -24,12 +24,16 @@ internal static class TrayApp
 
 /// <summary>
 /// The DPS meter as a module of the Daeva Kit: packets → engine → meter and detail windows, global hotkeys, history.
-/// Start builds everything, Stop takes it down again (the module can be switched on and off while the kit runs).
+/// The engine (<see cref="Core"/>) reads the game the whole time the kit runs, also while the meter is switched off, so
+/// a meter switched on in the middle of a fight has the whole fight. Start builds the windows, Stop takes them down.
 /// </summary>
-internal sealed class MeterModule : IKitModule
+internal sealed class MeterModule : IKitModule, IKitCollector
 {
     private readonly Settings _settings = Settings.Load();
     private IKitHost? _host;
+    private Core? _core;
+    /// <summary>The kit feeds the core through <see cref="Collect"/> (else <see cref="OnPacket"/> does it).</summary>
+    private bool _collecting;
     private Session? _run;
 
     public MeterModule()
@@ -55,9 +59,11 @@ internal sealed class MeterModule : IKitModule
 
     public bool Running => _run is not null;
 
-    public bool Busy => _run is { } r && (r.Engine.InFight || GameData.IsInstance(r.Engine.Zone));
+    public bool Busy => _core is { } c && (c.Engine.InFight || GameData.IsInstance(c.Engine.Zone));
 
-    public string Status => _run is { } r ? r.StatusLine() : L.T("off", "aus");
+    public string Status => _run is { } r ? r.StatusLine()
+        : _core is { } c && c.Engine.InFight ? "off · counting this fight in the background"
+        : _core is not null ? "off · still counts the fights in the background" : "off";
 
     public IReadOnlyList<KitAction> Actions => _run is { } r
         ?
@@ -68,11 +74,29 @@ internal sealed class MeterModule : IKitModule
         ]
         : [];
 
+    public void Prepare(IKitHost host)
+    {
+        _host = host;
+        _core ??= new Core(_settings, host);
+        _collecting = true;
+    }
+
+    public void Collect(RawCapture raw, string iface, string? desc) => _core?.Pipe.OnPacket(raw, iface, desc);
+
+    public void Shutdown()
+    {
+        _collecting = false;
+        var c = _core;
+        _core = null;
+        c?.Dispose();
+    }
+
     public void Start(IKitHost host)
     {
         if (_run is not null) return;
         _host = host;
-        _run = new Session(this, _settings, host);
+        _core ??= new Core(_settings, host); // without Prepare: fed by OnPacket while switched on
+        _run = new Session(this, _settings, host, _core);
     }
 
     public void Stop()
@@ -82,18 +106,95 @@ internal sealed class MeterModule : IKitModule
         r?.Dispose();
     }
 
-    public void OnPacket(RawCapture raw, string iface, string? desc) => _run?.Pipe.OnPacket(raw, iface, desc);
+    public void OnPacket(RawCapture raw, string iface, string? desc)
+    {
+        if (!_collecting) _core?.Pipe.OnPacket(raw, iface, desc);
+    }
 
     public void FillMenu(ToolStripItemCollection items) => _run?.FillMenu(items, forTray: true);
 
-    /// <summary>Everything that exists while the meter is switched on.</summary>
+    /// <summary>What reads the game the whole time the kit runs, switched on or off: the engine with its fights, the
+    /// history and personal bests, the names of the players around, the opcode updates.</summary>
+    private sealed class Core : IDisposable
+    {
+        private readonly IKitHost _host;
+        private readonly SynchronizationContext? _ui;
+        public readonly MeterEngine Engine;
+        public readonly Pipeline Pipe;
+        public readonly History History;
+        private readonly NameCache? _names;
+        private readonly OpcodeUpdate _opcodes;
+        private readonly System.Windows.Forms.Timer _timer;
+        private int _ticks;
+
+        public Core(Settings settings, IKitHost host)
+        {
+            _host = host;
+            _ui = SynchronizationContext.Current;
+            Engine = new MeterEngine(GameData.Load());
+            settings.Apply(Engine);
+            Pipe = new Pipeline(Engine) { Live = host.Live };
+            _opcodes = new OpcodeUpdate(() => host.AutoUpdate);
+            // history and names only live: a replay is no new fight, and its ids are not today's
+            History = new History(host.Live ? AppPaths.History : null);
+            Engine.FightEnded += f => History.Add(f);
+            Engine.RunFinished += r => History.Add(r);
+            History.NewBest += (what, ms, before) => OnUi(() =>
+                host.Notify(L.T("New personal best!", "Neue Bestzeit!"),
+                    $"{what}: {Fmt.Duration(ms)}" + (before is { } b ? L.T($" (before {Fmt.Duration(b)})", $" (vorher {Fmt.Duration(b)})") : "")));
+            if (host.Live)
+            {
+                _names = new NameCache(AppPaths.Names);
+                _names.Preload(Engine);
+            }
+            // what the game sent before (zone, bosses, players, the user): the kit kept it
+            CatchUpBuffer.Replay(host.CatchUp(), Engine.OnEvent);
+            _timer = new System.Windows.Forms.Timer { Interval = 250 };
+            _timer.Tick += (_, _) => Tick();
+            _timer.Start();
+        }
+
+        private void Tick()
+        {
+            Engine.Tick(_host.Now());
+            // the names of the players around, for the next start (every 5 minutes)
+            if (++_ticks % 1200 == 0 && _names is not null) Task.Run(() => _names.Save(Engine));
+        }
+
+        public void SaveNames() => _names?.Save(Engine);
+
+        private void OnUi(Action action)
+        {
+            if (_ui is null) action();
+            else _ui.Post(_ => action(), null);
+        }
+
+        public void Dispose()
+        {
+            _timer.Stop();
+            try
+            {
+                _names?.Save(Engine);
+                _opcodes.Dispose();
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                ErrorLog.Write("exit", ex);
+            }
+            _timer.Dispose();
+            Pipe.Dispose();
+        }
+    }
+
+    /// <summary>Everything that exists while the meter is switched on: the windows, the menu, the hotkeys.</summary>
     private sealed class Session : IDisposable
     {
         private readonly MeterModule _module;
         private readonly Settings _settings;
         private readonly IKitHost _host;
-        public readonly MeterEngine Engine;
-        public readonly Pipeline Pipe;
+        private readonly Core _core;
+        public MeterEngine Engine => _core.Engine;
+        public Pipeline Pipe => _core.Pipe;
         public readonly MeterForm Meter;
         private readonly DetailForm _detail;
         private readonly HotkeyWindow _hotkeys;
@@ -101,33 +202,17 @@ internal sealed class MeterModule : IKitModule
         private readonly ContextMenuStrip _menu;
         private readonly SkillIcons _icons;
         private readonly History _history;
-        private readonly NameCache? _names;
-        private readonly OpcodeUpdate _opcodes;
         private AnalysisForm? _analysis;
         private System.Windows.Forms.Timer? _saveTimer;
-        private int _ticks;
 
-        public Session(MeterModule module, Settings settings, IKitHost host)
+        public Session(MeterModule module, Settings settings, IKitHost host, Core core)
         {
             _module = module;
             _settings = settings;
             _host = host;
-            Engine = new MeterEngine(GameData.Load());
-            _settings.Apply(Engine);
-            Pipe = new Pipeline(Engine) { Live = host.Live };
-            _opcodes = new OpcodeUpdate(() => host.AutoUpdate);
-            // history and names only live: a replay is no new fight, and its ids are not today's
-            _history = new History(host.Live ? AppPaths.History : null);
-            Engine.FightEnded += f => _history.Add(f);
-            Engine.RunFinished += r => _history.Add(r);
+            _core = core;
+            _history = core.History;
             Engine.TestFinished += TestFinished;
-            if (host.Live)
-            {
-                _names = new NameCache(AppPaths.Names);
-                _names.Preload(Engine);
-            }
-            // what the game sent while the meter was off (zone, bosses, players, the user): the kit kept it
-            CatchUpBuffer.Replay(host.CatchUp(), Engine.OnEvent);
 
             Meter = new MeterForm(Engine, _settings, EmptyText)
             {
@@ -150,10 +235,6 @@ internal sealed class MeterModule : IKitModule
             _hotkeys.Register(1, 'D', ToggleMeter);
             _hotkeys.Register(2, 'N', NewFight);
             _hotkeys.Register(3, 'L', ToggleLock);
-
-            _history.NewBest += (what, ms, before) => Meter.BeginInvoke(() =>
-                _host.Notify(L.T("New personal best!", "Neue Bestzeit!"),
-                    $"{what}: {Fmt.Duration(ms)}" + (before is { } b ? L.T($" (before {Fmt.Duration(b)})", $" (vorher {Fmt.Duration(b)})") : "")));
 
             _timer = new System.Windows.Forms.Timer { Interval = 250 };
             _timer.Tick += (_, _) => OnTick();
@@ -219,13 +300,8 @@ internal sealed class MeterModule : IKitModule
             _host.Exit();
         }
 
-        private void OnTick()
-        {
-            TestShot();
-            Engine.Tick(_host.Now());
-            // the names of the players around, for the next start (every 5 minutes)
-            if (++_ticks % 1200 == 0 && _names is not null) Task.Run(() => _names.Save(Engine));
-        }
+        // the core ticks the engine (also while the meter is off)
+        private void OnTick() => TestShot();
 
         // ----- actions -----------------------------------------------------------------------------------------------
 
@@ -513,14 +589,15 @@ internal sealed class MeterModule : IKitModule
 
         public void Dispose()
         {
+            // the engine keeps counting in the core; only the windows go
+            Engine.TestFinished -= TestFinished;
             try
             {
                 _timer.Stop();
                 Meter.SaveBounds();
                 _detail.SaveBounds();
                 _settings.Save();
-                _names?.Save(Engine);
-                _opcodes.Dispose();
+                _core.SaveNames();
                 _analysis?.Close();
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -530,7 +607,6 @@ internal sealed class MeterModule : IKitModule
             _timer.Dispose();
             _saveTimer?.Dispose();
             _hotkeys.Dispose();
-            Pipe.Dispose();
             Meter.Dispose();
             _detail.Dispose();
             _icons.Dispose();

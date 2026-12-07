@@ -31,6 +31,8 @@ internal sealed class KitApp : ApplicationContext, IKitHost
     private readonly ReplayClock _clock;
     private readonly IKitModule[] _modules;
     private readonly List<IKitModule> _running = new();
+    /// <summary>Modules that get every packet, switched on or off (<see cref="IKitCollector"/>).</summary>
+    private readonly List<IKitCollector> _collectors = new();
     private readonly object _gate = new();
     private readonly Control _ui = new();
     private readonly NotifyIcon _tray;
@@ -178,8 +180,39 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         _hub = new HubForm(this, _modules, _settings);
         _bar = new QuickBar(this, _modules, _settings);
 
+        // modules that read the game also while they are off (a replay with --only: just the modules asked for)
         foreach (var m in _modules)
-            if (replay?.Only is { } only ? only.Contains(m.Id, StringComparer.OrdinalIgnoreCase) : _settings.Enabled(m.Id, DefaultOn(m.Id)))
+        {
+            if (m is not IKitCollector c || replay?.Only is { } some && !some.Contains(m.Id, StringComparer.OrdinalIgnoreCase)) continue;
+            try
+            {
+                c.Prepare(this);
+                _collectors.Add(c);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                KitLog.Write("prepare " + m.Id, ex);
+            }
+        }
+        var switchedOn = _modules.Where(m => replay?.Only is { } only
+            ? only.Contains(m.Id, StringComparer.OrdinalIgnoreCase)
+            : _settings.Enabled(m.Id, DefaultOn(m.Id))).ToList();
+        if (replay is not null && Environment.GetEnvironmentVariable("DAEVAKIT_TEST_LATE_START") == "1")
+        {
+            // test of a replay: the modules come on only when it is over, like a meter switched on in the middle of a
+            // fight; what the collectors read in the background must be there
+            var wait = new System.Windows.Forms.Timer { Interval = 250 };
+            wait.Tick += (_, _) =>
+            {
+                if (!_clock.Finished) return;
+                wait.Dispose();
+                foreach (var m in switchedOn) StartModule(m, announce: false);
+                _hub.RefreshCards();
+            };
+            wait.Start();
+        }
+        else
+            foreach (var m in switchedOn)
                 StartModule(m, announce: false);
 
         if (replay is null)
@@ -262,6 +295,17 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         }
         lock (_gate)
         {
+            foreach (var c in _collectors)
+            {
+                try
+                {
+                    c.Collect(raw, iface, desc);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    KitLog.Write("packet " + ((IKitModule)c).Id, ex);
+                }
+            }
             foreach (var m in _running)
             {
                 try
@@ -590,7 +634,8 @@ internal sealed class KitApp : ApplicationContext, IKitHost
 
     private void StartUpdater(string exe)
     {
-        _updater = new Updater(_settings, exe, busy: () => _modules.Any(m => IsRunning(m) && m.Busy), quit: Exit);
+        // a module that collects in the background must not lose a fight either
+        _updater = new Updater(_settings, exe, busy: () => _modules.Any(m => (IsRunning(m) || m is IKitCollector) && m.Busy), quit: Exit);
         _updater.Found += r => Notify(
             $"Version {r.Version.ToString(3)} is available",
             _settings.AutoUpdate
@@ -642,6 +687,21 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         _sniffer?.Stop();
         _updater?.Dispose();
         foreach (var m in _modules.Where(IsRunning).ToList()) StopModule(m);
+        lock (_gate)
+        {
+            foreach (var c in _collectors)
+            {
+                try
+                {
+                    c.Shutdown();
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    KitLog.Write("shutdown " + ((IKitModule)c).Id, ex);
+                }
+            }
+            _collectors.Clear(); // no packet reaches them any more
+        }
         _hub.SaveBounds();
         _bar.Hide();
         _settings.Save();
