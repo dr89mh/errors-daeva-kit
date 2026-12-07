@@ -110,8 +110,7 @@ the skill icons from NCSOFT's official game data server (can be switched off).
   announcer (`src/Meter/data/mechanics.json`).
 - **Streamer mode** (menu → *Streamer mode (no player names)*): other players appear as class and number ("Cleric 2"),
   you as "You", in the meter, the details, the analysis and the copied texts.
-- **Ping** to the game server, in the meter's header next to the fight time: green below 80 ms, yellow below 150 ms,
-  red above. Menu → *Show ping* switches it off. The kit's Ping module shows the same value in a separate small box.
+- **Ping:** not in the meter; the kit's Ping module shows it in a small box of its own.
 - **Summons, traps and effects** (spirits, Bittercold Wind, Divine Aura …) count for the player who cast them.
 - **Checked against the game:** on recordings of dungeon runs and the Ludra raid, the damage counted on a boss matches
   the HP it lost to 100.0–100.5 % (the rest is the overkill of the last hit).
@@ -154,7 +153,7 @@ as text), *Raid analysis (strengths and weaknesses) …*, *History and personal 
 game)*, *Opacity* (100 % to 40 %), *Text size* (80 % to 150 %), *Fight ends after* (4 to 30 s without a hit, 8 s by
 default), *Boss bar (HP and time to kill)*, *Enrage bar (kill in time? Ludra: 10 min)*, *Time to kill from the DPS
 of*, *Boss fights: % of the boss's max HP (loot needs 5 %)*, *Current DPS (last 5 s, light blue)*, *Streamer mode (no
-player names)*, *Show ping* and *Skill icons in the details*. The menu inside the meter also has *Errors Daeva Kit …* (opens the kit window) and *Switch the DPS meter
+player names)* and *Skill icons in the details*. The menu inside the meter also has *Errors Daeva Kit …* (opens the kit window) and *Switch the DPS meter
 off*.
 
 **Skill icons** are loaded once from NCSOFT's game data server (`assets.playnccdn.com`) and kept in

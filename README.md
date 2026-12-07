@@ -13,7 +13,7 @@ capture.
 | **DPS meter** | Damage, healing, buffs, debuffs and deaths of every player, boss HP with the time to kill, skill and rotation details, history with personal bests and a raid analysis with strengths and weaknesses ([details](docs/meter/README.md)) |
 | **Raid announcer** | Calls out boss attacks with voice and countdown bars (Ludra, Ketu, Rahu, dungeon bosses) and records raids for the analysis ([details](docs/ansager/README.md), [mods](docs/ansager/MODS.md)) |
 | **Cube radar** | Hidden cubes nearby on a mini radar with an arrow to the nearest one, plus enemy players with faction and PvP rank ([guide](docs/radar/GUIDE.md), [technical notes](docs/radar/TECHNICAL.md)) |
-| **Character checklist** | Your characters in a table, like a spreadsheet: checkmarks and counters that clear themselves at the daily and weekly reset, numbers and notes. The game fills in class, CP, Odyle energy, tickets and entries (see below) |
+| **Character checklist** | Your characters as cards, like in the Shugo app: Odyle energy, tickets and entries straight from the game, what is about to go to waste, what is left to do today and this week. The card of the character you play sits on top of the game (see below) |
 | **Ping** | A small box with your ping to the game server, always on top |
 
 At the first start the DPS meter and the raid announcer are on, the other modules are off.
@@ -22,17 +22,24 @@ At the first start the DPS meter and the raid announcer are on, the other module
 
 ![The character checklist (made-up characters)](docs/checklist.png)
 
+- **One card per character,** like in the Shugo app: class, name and CP, the time to the daily (**D**) and the weekly
+  (**W**) reset, Odyle energy with its bar ("refill in 2h 53m", "full Thu 11:00"), the tickets, then **This week** and
+  **Today** with their progress, notes at the end.
+- **Don't miss:** what is full and loses the next refill is red, on the card and at the top of the window: Odyle energy
+  at 840 (15 lost every 3 hours), full Nightmare, Shugo Festival and Dimensional Invasion tickets (the refill of the
+  daily reset). The account's tickets count once.
+- **Overlay:** the card of the character you play stays on top of the game, at the left edge, and shows only while
+  Aion 2 is in front. Drag it anywhere; right-click it to open the window, put it back or hide it.
 - The character you log in with is added by itself. Others you add with **+ Character**.
-- **Columns:** right-click a column title to rename, move or delete it, or to change its kind: checkmark or counter
-  (cleared daily or weekly), number, text, or **From the game**. Click a checkmark or a counter to change it
-  (right-click: one less).
+- **Lines:** click a checkmark or a counter to change it. Right-click a line to rename, move or delete it, or to change
+  its kind: checkmark or counter (cleared daily or weekly), number, text, or **From the game**. **+ Line** adds one for
+  all characters.
 - **From the game:** the game sends its counters when you log in and when you enter an instance, then every change.
-  Known: Odyle energy (with the crafted bonus, e.g. `15 +2000`), Nightmare tickets, Shugo Festival and Dimensional
-  Invasion tickets (shared by all characters of the account) and Ascension trial entries. `≈` means grown since the game
-  last sent it (Odyle energy +15 every 3 hours, Nightmare tickets +2 a day). Red: full, so it does not grow any more, or
-  entries not used yet.
-- **Other dungeons:** run the dungeon, then right-click a column title → **From the game**. The counters that changed
-  last are at the top (e.g. `1 → 0, 3 min ago`); pick the one that matches.
+  Known: Odyle energy (with the crafted bonus in blue, e.g. `535 (+2,000)/840`), Nightmare tickets, Shugo Festival and
+  Dimensional Invasion tickets (shared by all characters of the account) and Ascension trial entries (done when none is
+  left). `≈` means grown since the game last sent it (Odyle energy +15 every 3 hours, Nightmare tickets +2 a day).
+- **Other dungeons:** run the dungeon, then right-click a line → **From the game**. The counters that changed last are
+  at the top (e.g. `1 → 0, 3 min ago`); pick the one that matches.
 - Resets: daily at 07:00 UTC, weekly on Wednesday at 07:00 UTC.
 
 ## Install
@@ -54,6 +61,7 @@ At the first start the DPS meter and the raid announcer are on, the other module
   - Right-click a module for its menu.
   - The red X opens the kit window.
   - Drag the bar to move it.
+  - The ping is not in the bar: switch on the **Ping** module for its own small box.
   - By default it only shows while Aion 2 (or a window of the kit) is in front. **Quick bar ▾** switches it to
     "Always show" or "Hide the quick bar", and puts it back at the top of the screen.
 - **Notification area** (red X, bottom right):

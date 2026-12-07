@@ -9,15 +9,18 @@ using SharpPcap;
 namespace DaevaKit;
 
 /// <summary>
-/// Character checklist: one row per character with checkmarks, counters, numbers and notes, like a spreadsheet. Checkmarks
-/// and counters clear themselves at the daily or weekly reset. The character that logs in is added by itself, with its
-/// class and combat power.
+/// Character checklist, like the Shugo app: one card per character with Odyle energy, tickets and entries from the game,
+/// what is about to go to waste and what is left to do today and this week. Your own checkmarks and counters clear
+/// themselves at the daily or weekly reset. The character that logs in is added by itself, with its class and combat
+/// power, and its card sits on top of the game (the overlay).
 /// </summary>
 internal sealed class ChecklistModule : IKitModule
 {
     private IKitHost? _host;
     private ChecklistBook? _book;
+    private ChecklistActions? _actions;
     private ChecklistForm? _form;
+    private CharacterOverlay? _overlay;
     private System.Windows.Forms.Timer? _timer;
     private int _countersVersion;
 
@@ -26,9 +29,9 @@ internal sealed class ChecklistModule : IKitModule
     public string Name => "Character checklist";
 
     public string Description =>
-        "Your characters with checkmarks, counters, numbers and notes, like a spreadsheet. Checkmarks and counters clear " +
-        "themselves at the daily and the weekly reset. The character you log in with is added by itself, with its class and CP, " +
-        "and the game fills in Odyle energy, tickets and entries.";
+        "Your characters like in the Shugo app: Odyle energy, tickets and entries straight from the game, what is about to " +
+        "go to waste, and what is left to do today and this week. Your own checkmarks and counters clear themselves at the " +
+        "resets. The card of the character you play sits on top of the game.";
 
     public Image Icon { get; } = DrawIcon();
 
@@ -36,11 +39,23 @@ internal sealed class ChecklistModule : IKitModule
 
     public bool Busy => false;
 
-    public string Status => _book is { } b
-        ? $"{b.Characters.Count} character{(b.Characters.Count == 1 ? "" : "s")} · weekly reset in {Until(ChecklistBook.NextWeekly(DateTime.UtcNow))}"
-        : "off";
+    public string Status
+    {
+        get
+        {
+            if (_book is not { } b) return "off";
+            var now = DateTime.UtcNow;
+            var cards = b.Characters.Select(c => CharacterSummary.Build(b, c, now)).ToList();
+            var waste = CharacterSummary.AllWaste(cards).Count;
+            return $"{b.Characters.Count} character{(b.Characters.Count == 1 ? "" : "s")}" +
+                   (waste > 0 ? $" · {waste} about to go to waste" : "") +
+                   $" · weekly reset in {CharacterSummary.Short(ChecklistBook.NextWeekly(now) - now)}";
+        }
+    }
 
-    public IReadOnlyList<KitAction> Actions => _book is null ? [] : [new("Open the checklist", Open)];
+    public IReadOnlyList<KitAction> Actions => _book is null
+        ? []
+        : [new("Open the checklist", Open), new(_book.Overlay ? "Hide the overlay" : "Show the overlay", ToggleOverlay)];
 
     public void Start(IKitHost host)
     {
@@ -48,9 +63,11 @@ internal sealed class ChecklistModule : IKitModule
         _host = host;
         _book = ChecklistBook.Load(Path.Combine(KitPaths.Root, "characters.json"));
         if (_book.ApplyResets(DateTime.UtcNow)) _book.Save();
+        _actions = new ChecklistActions(_book, Current, Changed);
         _timer = new System.Windows.Forms.Timer { Interval = 2000 };
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
+        if (_book.Overlay) ShowOverlay();
     }
 
     public void Stop()
@@ -58,6 +75,7 @@ internal sealed class ChecklistModule : IKitModule
         _timer?.Stop();
         _timer?.Dispose();
         _timer = null;
+        CloseOverlay();
         if (_form is { } f)
         {
             _form = null;
@@ -67,11 +85,12 @@ internal sealed class ChecklistModule : IKitModule
         }
         _book?.Save();
         _book = null;
+        _actions = null;
     }
 
     public void OnPacket(RawCapture raw, string iface, string? desc)
     {
-        // the kit tells who is logged in (IKitHost.Character)
+        // the kit tells who is logged in (IKitHost.Character) and the game's counters (IKitHost.Counters)
     }
 
     public void FillMenu(ToolStripItemCollection items)
@@ -79,15 +98,19 @@ internal sealed class ChecklistModule : IKitModule
         items.Clear();
         if (_book is null) return;
         items.Add(new ToolStripMenuItem("Open the checklist", null, (_, _) => Open()));
+        items.Add(new ToolStripMenuItem("Overlay in the game", null, (_, _) => ToggleOverlay()) { Checked = _book.Overlay });
+        items.Add(new ToolStripMenuItem("Put the overlay back at the left edge", null, (_, _) => _overlay?.ResetPosition()) { Enabled = _overlay is not null });
         items.Add(new ToolStripMenuItem("Open the data folder", null, (_, _) => KitText.Open(KitPaths.Root)));
     }
 
+    private string? Current() => _host?.Character?.Name;
+
     private void Open()
     {
-        if (_book is null) return;
+        if (_book is null || _actions is null) return;
         if (_form is null || _form.IsDisposed)
         {
-            _form = new ChecklistForm(_book, () => _host?.Character?.Name);
+            _form = new ChecklistForm(_book, _actions, Current, ToggleOverlay);
             _form.FormClosed += (_, _) => _form = null;
         }
         _form.Show();
@@ -95,7 +118,40 @@ internal sealed class ChecklistModule : IKitModule
         _form.Activate();
     }
 
-    /// <summary>Every 2 s: the resets, the logged-in character and the game's counters.</summary>
+    private void ToggleOverlay()
+    {
+        if (_book is null) return;
+        _book.Overlay = !_book.Overlay;
+        if (_book.Overlay) ShowOverlay();
+        else CloseOverlay();
+        Changed();
+    }
+
+    private void ShowOverlay()
+    {
+        if (_book is null || _actions is null || _overlay is not null) return;
+        _overlay = new CharacterOverlay(_book, _actions, Current, () => _host?.Live ?? true, Open, ToggleOverlay);
+    }
+
+    private void CloseOverlay()
+    {
+        var o = _overlay;
+        _overlay = null;
+        if (o is null) return;
+        o.SavePosition();
+        o.Close();
+        o.Dispose();
+    }
+
+    /// <summary>A value, a line or a character changed: save and show it.</summary>
+    private void Changed()
+    {
+        _book?.Save();
+        _form?.RefreshCards();
+        _overlay?.RefreshCard();
+    }
+
+    /// <summary>Every 2 s: the resets, the logged-in character and the game's counters; the countdowns.</summary>
     private void Tick()
     {
         if (_book is null) return;
@@ -106,21 +162,9 @@ internal sealed class ChecklistModule : IKitModule
             _countersVersion = k.Version;
             if (_book.TakeCounters(k.Character, k.Values, k.SeenMs)) changed = true;
         }
-        if (changed)
-        {
-            _book.Save();
-            _form?.Rebuild();
-        }
-        _form?.Tick();
-    }
-
-    public static string Until(DateTime utc)
-    {
-        var left = utc - DateTime.UtcNow;
-        if (left < TimeSpan.Zero) left = TimeSpan.Zero;
-        return left.TotalHours >= 24 ? $"{(int)left.TotalDays} d {left.Hours} h"
-            : left.TotalMinutes >= 60 ? $"{(int)left.TotalHours} h {left.Minutes} min"
-            : $"{Math.Max(1, (int)Math.Ceiling(left.TotalMinutes))} min";
+        if (changed) _book.Save();
+        _form?.RefreshCards();
+        _overlay?.RefreshCard();
     }
 
     public static string Ago(long ms) =>
@@ -146,383 +190,85 @@ internal sealed class ChecklistModule : IKitModule
     }
 }
 
-/// <summary>The checklist window: a table with the characters as rows. Click a checkmark or a counter to change it
-/// (right-click: one less), type into numbers and notes. Right-click a column title or a character for more.</summary>
-internal sealed class ChecklistForm : Form
+/// <summary>What a click on a card does, and the menus of characters and lines (for the window and the overlay).</summary>
+internal sealed class ChecklistActions(ChecklistBook book, Func<string?> current, Action changed)
 {
-    private readonly ChecklistBook _book;
-    private readonly Func<string?> _current;
-    private readonly DataGridView _grid;
-    private readonly Label _resets;
-    private readonly Font _bold;
-    private const string NameCol = "_name", ClassCol = "_class", PowerCol = "_cp";
+    public ChecklistBook Book => book;
 
-    public ChecklistForm(ChecklistBook book, Func<string?> current)
+    public string? Current => current();
+
+    /// <summary>Left: tick a checkmark, count one up, write a note. Right: the menu of the character or the line.</summary>
+    public void Click(CardTarget t, MouseButtons button, IWin32Window owner)
     {
-        _book = book;
-        _current = current;
-        Text = "Character checklist – " + KitText.AppName;
-        Icon = KitApp.AppIcon(32);
-        BackColor = Theme.Back;
-        ForeColor = Theme.Text;
-        Font = Theme.Ui(9.5f);
-        _bold = Theme.Ui(9.5f, FontStyle.Bold);
-        AutoScaleMode = AutoScaleMode.Dpi;
-        StartPosition = FormStartPosition.Manual;
-        MinimumSize = new Size(D(520), D(260));
-        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1600, 900);
-        var bounds = book.WindowW > 0
-            ? new Rectangle(book.WindowX, book.WindowY, book.WindowW, book.WindowH)
-            : new Rectangle(area.X + area.Width / 8, area.Y + area.Height / 6, Math.Min(D(1280), area.Width * 3 / 4), D(420));
-        Bounds = Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(bounds)) ? bounds : new Rectangle(area.Location + new Size(40, 40), bounds.Size);
-
-        var top = new FlowLayoutPanel
+        var ch = t.Character;
+        if (button == MouseButtons.Right)
         {
-            Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false,
-            Padding = new Padding(D(10), D(8), D(10), D(6)), BackColor = Theme.Panel,
-        };
-        top.Controls.Add(Btn("+ Character", (_, _) => AddCharacter()));
-        top.Controls.Add(Btn("+ Column", (_, _) => AddColumn()));
-        _resets = new Label { AutoSize = true, ForeColor = Theme.Dim, Margin = new Padding(D(10), D(7), 0, 0), UseMnemonic = false };
-        top.Controls.Add(_resets);
-
-        _grid = new DataGridView
-        {
-            Dock = DockStyle.Fill, BackgroundColor = Theme.Back, GridColor = Theme.Line, BorderStyle = BorderStyle.None,
-            EnableHeadersVisualStyles = false, RowHeadersVisible = false, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
-            AllowUserToResizeRows = false, AllowUserToOrderColumns = false, SelectionMode = DataGridViewSelectionMode.CellSelect,
-            MultiSelect = false, ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
-            ColumnHeadersHeight = D(40), EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2,
-            CellBorderStyle = DataGridViewCellBorderStyle.Single, ShowCellToolTips = true,
-        };
-        _grid.RowTemplate.Height = D(28);
-        _grid.ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
-        {
-            BackColor = Theme.Header, ForeColor = Theme.Dim, SelectionBackColor = Theme.Header, SelectionForeColor = Theme.Dim,
-            Font = Theme.Ui(8.5f, FontStyle.Bold), Alignment = DataGridViewContentAlignment.MiddleCenter,
-            WrapMode = DataGridViewTriState.True,
-        };
-        _grid.DefaultCellStyle = new DataGridViewCellStyle
-        {
-            BackColor = Theme.Panel, ForeColor = Theme.Text, SelectionBackColor = Theme.Hover, SelectionForeColor = Theme.Text,
-            Alignment = DataGridViewContentAlignment.MiddleCenter,
-        };
-        _grid.CellPainting += PaintCell;
-        _grid.CellMouseClick += CellClick;
-        _grid.CellEndEdit += EndEdit;
-        _grid.CellBeginEdit += (_, e) =>
-        {
-            if (ColumnOf(e.ColumnIndex) is { IsCheck: true } or { IsCount: true } or { Kind: ColumnKind.Game } || Header(e.ColumnIndex) is ClassCol or PowerCol)
-                e.Cancel = true;
-        };
-        _grid.EditingControlShowing += (_, e) =>
-        {
-            e.Control.BackColor = Theme.Back;
-            e.Control.ForeColor = Theme.Text;
-        };
-        _grid.ColumnHeaderMouseClick += (_, e) =>
-        {
-            if (e.Button == MouseButtons.Right) ColumnMenu(e.ColumnIndex);
-        };
-        _grid.ColumnWidthChanged += (_, _) => _grid.Invalidate();
-        _grid.DataError += (_, e) => e.ThrowException = false;
-
-        Controls.Add(_grid);
-        Controls.Add(top);
-        Rebuild();
-        Tick();
-    }
-
-    private int D(int px) => (int)Math.Round(px * DeviceDpi / 96f);
-
-    private static Button Btn(string text, EventHandler click)
-    {
-        var b = new Button
-        {
-            Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Theme.Header, ForeColor = Theme.Text,
-            Margin = new Padding(0, 3, 8, 3), Padding = new Padding(6, 1, 6, 1), Cursor = Cursors.Hand, UseMnemonic = false,
-        };
-        b.FlatAppearance.BorderColor = Theme.Line;
-        b.FlatAppearance.MouseOverBackColor = Theme.Hover;
-        b.Click += click;
-        return b;
-    }
-
-    // ----- table -----------------------------------------------------------------------------------------------------
-
-    private string Header(int index) => index >= 0 && index < _grid.Columns.Count ? _grid.Columns[index].Name : "";
-
-    private ChecklistColumn? ColumnOf(int index) => index >= 0 && index < _grid.Columns.Count ? _grid.Columns[index].Tag as ChecklistColumn : null;
-
-    private ChecklistCharacter? CharacterOf(int row) => row >= 0 && row < _grid.Rows.Count ? _grid.Rows[row].Tag as ChecklistCharacter : null;
-
-    /// <summary>Builds columns and rows again (after a change of the columns, a new character or a reset).</summary>
-    public void Rebuild()
-    {
-        if (_grid.IsCurrentCellInEditMode) return; // later, not while typing
-        var first = _grid.FirstDisplayedScrollingColumnIndex;
-        _grid.Columns.Clear();
-        _grid.Rows.Clear();
-        Fixed(NameCol, "Character", 150, frozen: true);
-        Fixed(ClassCol, "Class", 92);
-        Fixed(PowerCol, "CP", 70);
-        foreach (var c in _book.Columns)
-        {
-            var col = new DataGridViewTextBoxColumn
-            {
-                Name = c.Id, HeaderText = c.Name, Tag = c, SortMode = DataGridViewColumnSortMode.NotSortable,
-                Width = D(c.Kind switch { ColumnKind.Text => 220, ColumnKind.Number or ColumnKind.Game => 84, _ when c.IsCount => 84, _ => 70 }),
-                ToolTipText = (c.Kind == ColumnKind.Game ? $"From the game: {GameCounters.NameOf(c.Counter)}" : ChecklistColumn.KindName(c.Kind)) +
-                              (c.IsCount ? $", up to {c.Max}" : "") + ". Right-click for more.",
-            };
-            if (c.Kind == ColumnKind.Text) col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
-            _grid.Columns.Add(col);
-        }
-        foreach (var ch in _book.Characters)
-        {
-            var i = _grid.Rows.Add();
-            var row = _grid.Rows[i];
-            row.Tag = ch;
-            row.Cells[NameCol].Value = ch.Name;
-            row.Cells[ClassCol].Value = ch.Class > 0 ? ClassInfo.Name(ch.Class) : "";
-            row.Cells[PowerCol].Value = ch.Power > 0 ? Fmt.Power(ch.Power) : "";
-            foreach (var c in _book.Columns)
-            {
-                row.Cells[c.Id].Value = ch.Get(c.Id);
-                if (c.Kind == ColumnKind.Game) row.Cells[c.Id].ToolTipText = GameTip(ch, c);
-            }
-        }
-        if (first > 0 && first < _grid.Columns.Count) _grid.FirstDisplayedScrollingColumnIndex = first;
-    }
-
-    private void Fixed(string name, string title, int width, bool frozen = false)
-    {
-        var col = new DataGridViewTextBoxColumn
-        {
-            Name = name, HeaderText = title, Width = D(width), Frozen = frozen, SortMode = DataGridViewColumnSortMode.NotSortable,
-            ReadOnly = name != NameCol,
-            ToolTipText = name == NameCol ? "Right-click a character to move or delete it." : "From the game, when you log in with the character.",
-        };
-        if (name == NameCol) col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
-        _grid.Columns.Add(col);
-    }
-
-    /// <summary>Once in 2 s: the time to the resets, the logged-in character.</summary>
-    public void Tick()
-    {
-        var now = DateTime.UtcNow;
-        var weekly = ChecklistBook.NextWeekly(now).ToLocalTime();
-        _resets.Text = $"Daily reset in {ChecklistModule.Until(ChecklistBook.NextDaily(now))}   ·   " +
-                       $"weekly reset in {ChecklistModule.Until(ChecklistBook.NextWeekly(now))} " +
-                       $"({weekly.ToString("ddd HH:mm", System.Globalization.CultureInfo.InvariantCulture)})";
-        _grid.Invalidate(); // the current character, estimated game values
-    }
-
-    private void PaintCell(object? sender, DataGridViewCellPaintingEventArgs e)
-    {
-        if (e.RowIndex < 0 || e.Graphics is not { } g) return;
-        var ch = CharacterOf(e.RowIndex);
-        var col = ColumnOf(e.ColumnIndex);
-        var name = Header(e.ColumnIndex);
-        if (ch is null) return;
-        if (name == NameCol)
-        {
-            e.PaintBackground(e.ClipBounds, true);
-            var r = e.CellBounds;
-            var current = _current() == ch.Name;
-            using (var edge = new SolidBrush(ch.Class > 0 ? ClassInfo.Color(ch.Class) : Theme.Faint))
-                g.FillRectangle(edge, r.X, r.Y, Math.Max(3, D(4)), r.Height - 1);
-            if (current)
-                using (var mark = new SolidBrush(Theme.Accent)) g.FillRectangle(mark, r.Right - D(4), r.Y, D(3), r.Height - 1);
-            var text = Rectangle.FromLTRB(r.X + D(10), r.Y, r.Right - D(8), r.Bottom);
-            TextRenderer.DrawText(g, ch.Name, current ? _bold : _grid.Font, text, current ? Theme.Accent : Theme.Text,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            e.Handled = true;
+            if (t.Part == CardPart.Header) CharacterMenu(ch, owner);
+            else if (t.Column is { } col) RowMenu(ch, col, owner);
             return;
         }
-        if (name == ClassCol && ch.Class > 0)
+        if (button != MouseButtons.Left || t.Part != CardPart.Row || t.Column is not { } c) return;
+        switch (t.Kind)
         {
-            e.PaintBackground(e.ClipBounds, true);
-            TextRenderer.DrawText(g, ClassInfo.Name(ch.Class), _grid.Font, e.CellBounds, ClassInfo.Color(ch.Class),
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-            e.Handled = true;
-            return;
+            case RowKind.Check:
+                ch.Set(c.Id, ch.Get(c.Id) == "1" ? "" : "1");
+                break;
+            case RowKind.Count:
+                ch.Set(c.Id, Math.Min(c.Max > 0 ? c.Max : 999, ch.Count(c.Id) + 1).ToString());
+                break;
+            case RowKind.Note:
+                if (Ask(owner, $"{c.Name} – {ch.Name}", ch.Get(c.Id)) is not { } text) return;
+                if (c.Kind == ColumnKind.Number)
+                {
+                    // digits only (spaces, dots and commas as thousands separators are dropped)
+                    var digits = new string(text.Where(x => char.IsDigit(x) || x == '-').ToArray());
+                    text = long.TryParse(digits, out var n) ? n.ToString() : "";
+                }
+                ch.Set(c.Id, text);
+                break;
+            default:
+                return;
         }
-        if (col is { Kind: ColumnKind.Game })
-        {
-            PaintGame(e, g, ch, col);
-            return;
-        }
-        if (col is null || !(col.IsCheck || col.IsCount)) return;
-        e.PaintBackground(e.ClipBounds, (e.State & DataGridViewElementStates.Selected) != 0);
-        var cell = e.CellBounds;
-        var smooth = g.SmoothingMode;
-        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        if (col.IsCheck)
-        {
-            var on = ch.Get(col.Id) == "1";
-            var s = D(18);
-            var box = new Rectangle(cell.X + (cell.Width - s) / 2, cell.Y + (cell.Height - s) / 2, s, s);
-            using (var path = Theme.Rounded(box, D(4)))
-            {
-                using (var fill = new SolidBrush(on ? Theme.Mix(Theme.Panel, Theme.Live, 0.75) : Theme.Back)) g.FillPath(fill, path);
-                using (var pen = new Pen(on ? Theme.Live : Theme.Line, Math.Max(1f, D(1)))) g.DrawPath(pen, path);
-            }
-            if (on)
-                using (var tick = new Pen(Color.White, Math.Max(2f, D(2))))
-                    g.DrawLines(tick, [new PointF(box.X + s * 0.25f, box.Y + s * 0.52f), new PointF(box.X + s * 0.43f, box.Y + s * 0.7f),
-                        new PointF(box.X + s * 0.76f, box.Y + s * 0.3f)]);
-        }
-        else
-        {
-            var n = ch.Count(col.Id);
-            var full = col.Max > 0 && n >= col.Max;
-            var text = col.Max > 0 ? $"{n} / {col.Max}" : n.ToString();
-            var pill = Rectangle.Inflate(cell, -D(8), -D(5));
-            if (n > 0 && col.Max > 0)
-            {
-                // the part done fills the pill
-                using var path = Theme.Rounded(pill, D(4));
-                using (var back = new SolidBrush(Theme.Back)) g.FillPath(back, path);
-                var done = new Rectangle(pill.X, pill.Y, (int)(pill.Width * Math.Min(1.0, n / (double)col.Max)), pill.Height);
-                var clip = g.Clip;
-                g.SetClip(path, System.Drawing.Drawing2D.CombineMode.Intersect);
-                using (var fill = new SolidBrush(Theme.Mix(Theme.Panel, full ? Theme.Live : Theme.Accent, full ? 0.7 : 0.45))) g.FillRectangle(fill, done);
-                g.Clip = clip;
-            }
-            TextRenderer.DrawText(g, text, full ? _bold : _grid.Font, cell, full ? Color.White : n > 0 ? Theme.Text : Theme.Faint,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-        }
-        g.SmoothingMode = smooth;
-        e.Handled = true;
+        changed();
     }
 
-    /// <summary>A game counter: the value (≈ estimated since it was seen), a bar up to the most there can be, red when
-    /// full (energy and tickets that do not grow any more, entries not used yet).</summary>
-    private void PaintGame(DataGridViewCellPaintingEventArgs e, Graphics g, ChecklistCharacter ch, ChecklistColumn col)
+    public void CharacterMenu(ChecklistCharacter ch, IWin32Window owner)
     {
-        e.PaintBackground(e.ClipBounds, (e.State & DataGridViewElementStates.Selected) != 0);
-        e.Handled = true;
-        var cell = e.CellBounds;
-        const TextFormatFlags center = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
-        if (_book.Counter(ch, col.Counter) is not { } c)
-        {
-            TextRenderer.DrawText(g, "–", _grid.Font, cell, Theme.Faint, center);
-            return;
-        }
-        var now = ChecklistBook.Ms(DateTime.UtcNow);
-        var count = GameCounters.Estimate(col.Counter, c.Count, c.SeenMs, now);
-        var max = col.Max > 0 ? col.Max : GameCounters.MaxOf(col.Counter);
-        var full = max > 0 && count >= max;
-        var old = count == c.Count && c.SeenMs < ChecklistBook.Ms(ChecklistBook.LastDaily(DateTime.UtcNow));
-        if (max > 0 && count > 0)
-        {
-            var smooth = g.SmoothingMode;
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            var pill = Rectangle.Inflate(cell, -D(8), -D(5));
-            using var path = Theme.Rounded(pill, D(4));
-            using (var back = new SolidBrush(Theme.Back)) g.FillPath(back, path);
-            var part = new Rectangle(pill.X, pill.Y, (int)(pill.Width * Math.Min(1.0, count / (double)max)), pill.Height);
-            var clip = g.Clip;
-            g.SetClip(path, System.Drawing.Drawing2D.CombineMode.Intersect);
-            using (var fill = new SolidBrush(Theme.Mix(Theme.Panel, full ? KitStyle.Red : Theme.Accent, full ? 0.6 : 0.35))) g.FillRectangle(fill, part);
-            g.Clip = clip;
-            g.SmoothingMode = smooth;
-        }
-        var text = (count != c.Count ? "≈" : "") + GameCounters.Text(count, c);
-        TextRenderer.DrawText(g, text, full ? _bold : _grid.Font, cell, full ? Color.White : old ? Theme.Dim : Theme.Text, center);
-    }
-
-    private string GameTip(ChecklistCharacter ch, ChecklistColumn col)
-    {
-        var name = GameCounters.NameOf(col.Counter);
-        if (_book.Counter(ch, col.Counter) is not { } c) return $"{name}: not seen yet. The game sends it when you log in with {ch.Name} or enter an instance.";
-        var max = col.Max > 0 ? col.Max : GameCounters.MaxOf(col.Counter);
-        var seen = DateTimeOffset.FromUnixTimeMilliseconds(c.SeenMs).LocalDateTime;
-        var shared = GameCounters.IsShared(col.Counter) ? " (shared by all characters)" : "";
-        return $"{name}{shared}: {GameCounters.Text(c.Count, c)}{(max > 0 ? $" of {max}" : "")}, as of {seen:dd.MM. HH:mm}." +
-               (col.Counter is GameCounters.OdyleEnergy or GameCounters.Nightmare ? " ≈: grown since then (estimated)." : "");
-    }
-
-    private void CellClick(object? sender, DataGridViewCellMouseEventArgs e)
-    {
-        if (e.RowIndex < 0) return;
-        var ch = CharacterOf(e.RowIndex);
-        if (ch is null) return;
-        if (Header(e.ColumnIndex) == NameCol && e.Button == MouseButtons.Right)
-        {
-            CharacterMenu(e.RowIndex);
-            return;
-        }
-        if (ColumnOf(e.ColumnIndex) is not { } col) return;
-        if (col.IsCheck && e.Button is MouseButtons.Left or MouseButtons.Right)
-            ch.Set(col.Id, ch.Get(col.Id) == "1" ? "" : "1");
-        else if (col.IsCount && e.Button == MouseButtons.Left)
-            ch.Set(col.Id, Math.Min(col.Max > 0 ? col.Max : 999, ch.Count(col.Id) + 1) is var up and > 0 ? up.ToString() : "");
-        else if (col.IsCount && e.Button == MouseButtons.Right)
-            ch.Set(col.Id, Math.Max(0, ch.Count(col.Id) - 1) is var down and > 0 ? down.ToString() : "");
-        else return;
-        _grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value = ch.Get(col.Id);
-        _grid.InvalidateCell(e.ColumnIndex, e.RowIndex);
-        _book.Save();
-    }
-
-    private void EndEdit(object? sender, DataGridViewCellEventArgs e)
-    {
-        var ch = CharacterOf(e.RowIndex);
-        if (ch is null) return;
-        var text = (_grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value as string ?? "").Trim();
-        if (Header(e.ColumnIndex) == NameCol)
-        {
-            if (text.Length > 0 && _book.Characters.All(c => c == ch || c.Name != text)) ch.Name = text;
-            _grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value = ch.Name;
-        }
-        else if (ColumnOf(e.ColumnIndex) is { } col)
-        {
-            if (col.Kind == ColumnKind.Number)
-            {
-                // digits only (spaces, dots and commas as thousands separators are dropped)
-                var digits = new string(text.Where(c => char.IsDigit(c) || c == '-').ToArray());
-                text = long.TryParse(digits, out var n) ? n.ToString() : "";
-            }
-            ch.Set(col.Id, text);
-            _grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value = text;
-        }
-        _book.Save();
-    }
-
-    // ----- menus -----------------------------------------------------------------------------------------------------
-
-    private void CharacterMenu(int row)
-    {
-        if (CharacterOf(row) is not { } ch) return;
         var menu = Theme.Menu();
-        var index = _book.Characters.IndexOf(ch);
-        menu.Items.Add(new ToolStripMenuItem("Move up", null, (_, _) => Swap(_book.Characters, index, -1)) { Enabled = index > 0 });
-        menu.Items.Add(new ToolStripMenuItem("Move down", null, (_, _) => Swap(_book.Characters, index, 1))
-            { Enabled = index < _book.Characters.Count - 1 });
+        var index = book.Characters.IndexOf(ch);
+        menu.Items.Add(new ToolStripMenuItem(ch.Name) { Enabled = false });
+        menu.Items.Add(new ToolStripMenuItem("Move left", null, (_, _) => Swap(book.Characters, index, -1)) { Enabled = index > 0 });
+        menu.Items.Add(new ToolStripMenuItem("Move right", null, (_, _) => Swap(book.Characters, index, 1))
+            { Enabled = index >= 0 && index < book.Characters.Count - 1 });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("New line for all characters …", null, (_, _) => AddRow(owner)));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem($"Delete \"{ch.Name}\" …", null, (_, _) =>
         {
-            if (MessageBox.Show(this, $"Delete {ch.Name} and everything ticked for this character?", "Character checklist",
+            if (MessageBox.Show(owner, $"Delete {ch.Name} and everything ticked for this character?", "Character checklist",
                     MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-            _book.Characters.Remove(ch);
-            Changed();
+            book.Characters.Remove(ch);
+            changed();
         }));
         menu.Show(Cursor.Position);
     }
 
-    private void ColumnMenu(int index)
+    public void RowMenu(ChecklistCharacter ch, ChecklistColumn col, IWin32Window owner)
     {
-        if (ColumnOf(index) is not { } col) return;
         var menu = Theme.Menu();
-        var at = _book.Columns.IndexOf(col);
+        menu.Items.Add(new ToolStripMenuItem(col.Name) { Enabled = false });
+        if (col.IsCount)
+        {
+            menu.Items.Add(new ToolStripMenuItem("One more", null, (_, _) => SetCount(ch, col, ch.Count(col.Id) + 1)));
+            menu.Items.Add(new ToolStripMenuItem("One less", null, (_, _) => SetCount(ch, col, ch.Count(col.Id) - 1)));
+            menu.Items.Add(new ToolStripSeparator());
+        }
         menu.Items.Add(new ToolStripMenuItem("Rename …", null, (_, _) =>
         {
-            if (Ask("Name of the column", col.Name) is { Length: > 0 } name)
+            if (Ask(owner, "Name of the line", col.Name) is { Length: > 0 } name)
             {
                 col.Name = name;
-                Changed();
+                changed();
             }
         }));
         var kind = new ToolStripMenuItem("Kind");
@@ -530,33 +276,64 @@ internal sealed class ChecklistForm : Form
             kind.DropDownItems.Add(new ToolStripMenuItem(ChecklistColumn.KindName(k), null, (_, _) => SetKind(col, k)) { Checked = col.Kind == k });
         Styled(kind, menu);
         menu.Items.Add(kind);
-        menu.Items.Add(GameMenu(col, menu));
+        menu.Items.Add(GameMenu(ch, col, menu));
         if (col.IsCount || col.Kind == ColumnKind.Game)
         {
             var shown = col.Kind == ColumnKind.Game && col.Max == 0 ? GameCounters.MaxOf(col.Counter) : col.Max;
             menu.Items.Add(new ToolStripMenuItem($"Limit ({shown}) …", null, (_, _) =>
             {
-                if (int.TryParse(Ask(col.Kind == ColumnKind.Game ? "The most there can be (0: as known)" : "Count up to", shown.ToString()), out var max) &&
+                if (int.TryParse(Ask(owner, col.Kind == ColumnKind.Game ? "The most there can be (0: as known)" : "Count up to", shown.ToString()), out var max) &&
                     max is >= 0 and <= 99_999 && (max > 0 || col.Kind == ColumnKind.Game))
                 {
                     col.Max = max;
-                    Changed();
+                    changed();
                 }
             }));
         }
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Move left", null, (_, _) => Swap(_book.Columns, at, -1)) { Enabled = at > 0 });
-        menu.Items.Add(new ToolStripMenuItem("Move right", null, (_, _) => Swap(_book.Columns, at, 1)) { Enabled = at < _book.Columns.Count - 1 });
+        menu.Items.Add(new ToolStripMenuItem("Move up", null, (_, _) => Move(col, -1)) { Enabled = Neighbour(col, -1) >= 0 });
+        menu.Items.Add(new ToolStripMenuItem("Move down", null, (_, _) => Move(col, 1)) { Enabled = Neighbour(col, 1) >= 0 });
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem($"Delete \"{col.Name}\" …", null, (_, _) =>
+        menu.Items.Add(new ToolStripMenuItem($"Delete \"{col.Name}\" for all characters …", null, (_, _) =>
         {
-            if (MessageBox.Show(this, $"Delete the column {col.Name} with its values for all characters?", "Character checklist",
+            if (MessageBox.Show(owner, $"Delete the line {col.Name} with its values for all characters?", "Character checklist",
                     MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-            _book.Columns.Remove(col);
-            foreach (var ch in _book.Characters) ch.Values.Remove(col.Id);
-            Changed();
+            book.Columns.Remove(col);
+            foreach (var c in book.Characters) c.Values.Remove(col.Id);
+            changed();
         }));
         menu.Show(Cursor.Position);
+    }
+
+    private void SetCount(ChecklistCharacter ch, ChecklistColumn col, int n)
+    {
+        n = Math.Clamp(n, 0, col.Max > 0 ? col.Max : 999);
+        ch.Set(col.Id, n > 0 ? n.ToString() : "");
+        changed();
+    }
+
+    /// <summary>Where a line is on the card: energy, tickets, today, this week or notes. Lines move only within it.</summary>
+    private static int Group(ChecklistColumn c) =>
+        c.Kind == ColumnKind.Game && c.Counter == GameCounters.OdyleEnergy ? 0
+        : c.Kind == ColumnKind.Game && GameCounters.IsTicket(c.Counter) ? 1
+        : c.Kind is ColumnKind.Number or ColumnKind.Text ? 4
+        : c.Daily || c.Kind == ColumnKind.Game && GameCounters.IsDaily(c.Counter) ? 2 : 3;
+
+    private int Neighbour(ChecklistColumn col, int by)
+    {
+        var at = book.Columns.IndexOf(col);
+        for (var i = at + by; i >= 0 && i < book.Columns.Count; i += by)
+            if (Group(book.Columns[i]) == Group(col)) return i;
+        return -1;
+    }
+
+    private void Move(ChecklistColumn col, int by)
+    {
+        var at = book.Columns.IndexOf(col);
+        var to = Neighbour(col, by);
+        if (at < 0 || to < 0) return;
+        (book.Columns[at], book.Columns[to]) = (book.Columns[to], book.Columns[at]);
+        changed();
     }
 
     private static void Styled(ToolStripMenuItem item, ContextMenuStrip menu)
@@ -567,30 +344,27 @@ internal sealed class ChecklistForm : Form
         dd.Renderer = menu.Renderer;
     }
 
-    /// <summary>"From the game ▸": the counters the kit has seen for the character logged in (or the last one seen), the
-    /// known ones by name, then those that changed lately (the one you just used is at the top), then all others.</summary>
-    private ToolStripMenuItem GameMenu(ChecklistColumn col, ContextMenuStrip menu)
+    /// <summary>"From the game ▸": the counters the kit has seen for the character, the known ones by name, then those
+    /// that changed lately (the one you just used is at the top), then all others.</summary>
+    private ToolStripMenuItem GameMenu(ChecklistCharacter ch, ChecklistColumn col, ContextMenuStrip menu)
     {
         var item = new ToolStripMenuItem("From the game");
-        var current = _current();
-        var ch = _book.Characters.FirstOrDefault(c => c.Name == current) ??
-                 _book.Characters.Where(c => c.Game.Count > 0).MaxBy(c => c.Game.Values.Max(v => v.SeenMs));
         var now = ChecklistBook.Ms(DateTime.UtcNow);
         ToolStripMenuItem Entry(uint id)
         {
-            var c = ch is null ? null : _book.Counter(ch, id);
+            var c = book.Counter(ch, id);
             var value = c is null ? "not seen yet" : GameCounters.Text(c.Count, c);
-            var changed = c is { ChangedMs: > 0 } ? $"   ({c.Before} → {c.Count}, {ChecklistModule.Ago(now - c.ChangedMs)} ago)" : "";
-            return new ToolStripMenuItem($"{GameCounters.NameOf(id)}:  {value}{changed}", null, (_, _) =>
+            var was = c is { ChangedMs: > 0 } ? $"   ({c.Before} → {c.Count}, {ChecklistModule.Ago(now - c.ChangedMs)} ago)" : "";
+            return new ToolStripMenuItem($"{GameCounters.NameOf(id)}:  {value}{was}", null, (_, _) =>
             {
                 col.Kind = ColumnKind.Game;
                 col.Counter = id;
-                Changed();
+                changed();
             }) { Checked = col.Kind == ColumnKind.Game && col.Counter == id };
         }
         foreach (var id in GameCounters.Known.Keys) item.DropDownItems.Add(Entry(id));
-        var seen = ch is null ? [] : ch.Game.Keys.Concat(_book.Shared.Keys).Where(id => !GameCounters.Known.ContainsKey(id)).Distinct()
-            .Select(id => (Id: id, C: _book.Counter(ch, id)!)).ToList();
+        var seen = ch.Game.Keys.Concat(book.Shared.Keys).Where(id => !GameCounters.Known.ContainsKey(id)).Distinct()
+            .Select(id => (Id: id, C: book.Counter(ch, id)!)).ToList();
         var lately = seen.Where(x => x.C.ChangedMs > 0).OrderByDescending(x => x.C.ChangedMs).Take(12).ToList();
         if (lately.Count > 0)
         {
@@ -614,7 +388,7 @@ internal sealed class ChecklistForm : Form
     {
         if (col.Kind == kind) return;
         // values that do not fit the new kind go
-        foreach (var ch in _book.Characters)
+        foreach (var ch in book.Characters)
         {
             var v = ch.Get(col.Id);
             var keep = kind switch
@@ -627,22 +401,22 @@ internal sealed class ChecklistForm : Form
         }
         col.Kind = kind;
         if (col.IsCount && col.Max <= 0) col.Max = 10;
-        Changed();
+        changed();
     }
 
-    private void AddCharacter()
+    public void AddCharacter(IWin32Window owner)
     {
-        if (Ask("Name of the character", "") is not { Length: > 0 } name) return;
-        if (_book.Characters.Any(c => c.Name == name)) return;
-        _book.Characters.Add(new ChecklistCharacter { Name = name });
-        Changed();
+        if (Ask(owner, "Name of the character", "") is not { Length: > 0 } name) return;
+        if (book.Characters.Any(c => c.Name == name)) return;
+        book.Characters.Add(new ChecklistCharacter { Name = name });
+        changed();
     }
 
-    private void AddColumn()
+    public void AddRow(IWin32Window owner)
     {
-        if (Ask("Name of the new column (a weekly checkmark; right-click its title to change the kind)", "") is not { Length: > 0 } name) return;
-        _book.Columns.Add(new ChecklistColumn { Name = name, Kind = ColumnKind.WeeklyCheck });
-        Changed();
+        if (Ask(owner, "Name of the new line (a weekly checkmark; right-click it to change the kind)", "") is not { Length: > 0 } name) return;
+        book.Columns.Add(new ChecklistColumn { Name = name, Kind = ColumnKind.WeeklyCheck });
+        changed();
     }
 
     private void Swap<T>(List<T> list, int index, int by)
@@ -650,41 +424,376 @@ internal sealed class ChecklistForm : Form
         var to = index + by;
         if (index < 0 || to < 0 || to >= list.Count) return;
         (list[index], list[to]) = (list[to], list[index]);
-        Changed();
-    }
-
-    private void Changed()
-    {
-        _book.Save();
-        Rebuild();
+        changed();
     }
 
     /// <summary>A small dark input box; null when cancelled.</summary>
-    private string? Ask(string question, string value)
+    public static string? Ask(IWin32Window owner, string question, string value)
     {
+        using var font = Theme.Ui(9.5f);
         using var f = new Form
         {
             Text = "Character checklist", FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false,
-            StartPosition = FormStartPosition.CenterParent, BackColor = Theme.Back, ForeColor = Theme.Text, Font = Font,
-            AutoScaleMode = AutoScaleMode.Dpi, ClientSize = new Size(D(380), D(118)), ShowInTaskbar = false,
+            StartPosition = FormStartPosition.CenterScreen, BackColor = Theme.Back, ForeColor = Theme.Text, Font = font,
+            AutoScaleMode = AutoScaleMode.Dpi, ClientSize = new Size(380, 118), ShowInTaskbar = false, TopMost = true,
         };
-        var label = new Label { Text = question, AutoSize = false, Location = new Point(D(12), D(10)), Size = new Size(D(356), D(36)), UseMnemonic = false };
-        var box = new TextBox { Text = value, Location = new Point(D(12), D(48)), Width = D(356), BackColor = Theme.Panel, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle };
-        var ok = Btn("OK", (_, _) => f.DialogResult = DialogResult.OK);
-        var cancel = Btn("Cancel", (_, _) => f.DialogResult = DialogResult.Cancel);
-        ok.Location = new Point(D(200), D(80));
-        cancel.Location = new Point(D(280), D(80));
+        var label = new Label { Text = question, AutoSize = false, Location = new Point(12, 10), Size = new Size(356, 36), UseMnemonic = false };
+        var box = new TextBox { Text = value, Location = new Point(12, 48), Width = 356, BackColor = Theme.Panel, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle };
+        var ok = ChecklistForm.Btn("OK", (_, _) => f.DialogResult = DialogResult.OK);
+        var cancel = ChecklistForm.Btn("Cancel", (_, _) => f.DialogResult = DialogResult.Cancel);
+        ok.Location = new Point(200, 80);
+        cancel.Location = new Point(280, 80);
         f.Controls.AddRange([label, box, ok, cancel]);
         f.AcceptButton = ok;
         f.CancelButton = cancel;
-        f.HandleCreated += (_, _) => DarkTitle(f.Handle);
-        return f.ShowDialog(this) == DialogResult.OK ? box.Text.Trim() : null;
+        f.HandleCreated += (_, _) => ChecklistForm.DarkTitle(f.Handle);
+        return f.ShowDialog(owner) == DialogResult.OK ? box.Text.Trim() : null;
+    }
+}
+
+/// <summary>The cards of all characters, with what goes to waste on top; scrolls when there are many.</summary>
+internal sealed class CardsView : Panel
+{
+    private const TextFormatFlags Flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
+                                          TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
+
+    private readonly ChecklistBook _book;
+    private readonly Func<string?> _current;
+    private readonly CardPainter _paint;
+    private readonly List<CardTarget> _targets = new();
+    private readonly Font _title = Theme.Ui(15f, FontStyle.Bold);
+    private readonly Font _sub = Theme.Ui(9.5f);
+    private readonly Font _label = Theme.Ui(7.5f, FontStyle.Bold);
+    private readonly Font _bold = Theme.Ui(9f, FontStyle.Bold);
+    private readonly Font _small = Theme.Ui(8f);
+    private readonly Font _smallBold = Theme.Ui(8f, FontStyle.Bold);
+    private List<CharacterSummary> _cards = new();
+    private Point _mouse = new(-1, -1);
+    private int _hot = -1;
+
+    public event Action<CardTarget, MouseButtons>? TargetClicked;
+
+    public CardsView(ChecklistBook book, Func<string?> current)
+    {
+        _book = book;
+        _current = current;
+        DoubleBuffered = true;
+        ResizeRedraw = true;
+        AutoScroll = true;
+        BackColor = Theme.Back;
+        _paint = new CardPainter(DeviceDpi / 96f);
+        Scroll += (_, _) => Invalidate();
     }
 
-    /// <summary>The window with made-up characters as a PNG (development; nothing is saved).</summary>
-    public static int Preview(string png)
+    private int D(int px) => _paint.D(px);
+
+    public void RefreshCards()
+    {
+        var now = DateTime.UtcNow;
+        _cards = _book.Characters.Select(c => CharacterSummary.Build(_book, c, now)).ToList();
+        AutoScrollMinSize = new Size(0, Arrange(null));
+        Invalidate();
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        AutoScrollMinSize = new Size(0, Arrange(null));
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        Theme.Setup(e.Graphics);
+        Arrange(e.Graphics);
+    }
+
+    /// <summary>Draws everything (g null: only measures); returns the height of the whole content.</summary>
+    private int Arrange(Graphics? g)
+    {
+        var now = DateTime.UtcNow;
+        var oy = g is null ? 0 : AutoScrollPosition.Y;
+        var pad = D(18);
+        var width = ClientSize.Width;
+        var y = pad;
+        var waste = CharacterSummary.AllWaste(_cards);
+        if (g is not null)
+        {
+            _targets.Clear();
+            var left = _cards.Sum(c => c.LeftToDo);
+            TextRenderer.DrawText(g, "Your characters", _title, new Rectangle(pad, y + oy, width / 2, D(30)), Theme.Text, Flags);
+            var sub = $"{_cards.Count} character{(_cards.Count == 1 ? "" : "s")}  ·  {waste.Count} about to go to waste  ·  {left} left to do";
+            TextRenderer.DrawText(g, sub, _sub, new Rectangle(pad, y + D(32) + oy, width - 2 * pad, D(20)), Theme.Dim, Flags);
+            // the resets, top right
+            var daily = ChecklistBook.NextDaily(now);
+            var weekly = ChecklistBook.NextWeekly(now);
+            var r1 = new Rectangle(width / 2, y + D(4) + oy, width / 2 - pad, D(20));
+            var r2 = new Rectangle(width / 2, y + D(26) + oy, width / 2 - pad, D(20));
+            DrawRight(g, r1, ("Daily reset in ", _small, Theme.Dim), (CharacterSummary.Short(daily - now), _smallBold, Theme.Text));
+            DrawRight(g, r2, ("Weekly reset ", _small, Theme.Dim),
+                (weekly.ToLocalTime().ToString("ddd HH:mm", System.Globalization.CultureInfo.InvariantCulture), _smallBold, Theme.Text),
+                ("  ·  in ", _small, Theme.Dim), (CharacterSummary.Short(weekly - now), _smallBold, Theme.Text));
+        }
+        y += D(66);
+
+        if (waste.Count > 0)
+        {
+            if (g is not null)
+            {
+                var head = new Rectangle(pad, y + oy, width - 2 * pad, D(18));
+                var w = DrawRun(g, pad, head, "DON'T MISS", _label, Theme.Dim);
+                DrawRun(g, w + D(10), head, $"{waste.Count} going to waste  ·  use them before their next refill", _small, CardPainter.WasteText);
+            }
+            y += D(24);
+            int cw = D(262), chh = D(50), x = pad;
+            foreach (var (item, who) in waste)
+            {
+                if (x + cw > width - pad && x > pad)
+                {
+                    x = pad;
+                    y += chh + D(8);
+                }
+                if (g is not null) WasteCard(g, new Rectangle(x, y + oy, cw, chh), item, who, now);
+                x += cw + D(8);
+            }
+            y += chh + D(20);
+        }
+
+        if (_cards.Count == 0)
+        {
+            if (g is not null)
+                TextRenderer.DrawText(g, "No character yet. Log in with one: the kit adds it by itself, with its class, CP and the game's values.",
+                    _sub, new Rectangle(pad, y + oy, width - 2 * pad, D(24)), Theme.Dim, Flags);
+            return y + D(40);
+        }
+
+        // the cards, each in the shortest column
+        var cardW = _paint.CardWidth;
+        var gap = D(14);
+        var cols = Math.Max(1, (width - 2 * pad + gap) / (cardW + gap));
+        var heights = Enumerable.Repeat(y, cols).ToArray();
+        var current = _current();
+        foreach (var s in _cards)
+        {
+            var c = Array.IndexOf(heights, heights.Min());
+            var at = new Point(pad + c * (cardW + gap), heights[c] + oy);
+            var h = g is not null
+                ? _paint.Paint(g, s, at, cardW, s.Character.Name == current, _targets, _mouse)
+                : _paint.Measure(s, cardW);
+            heights[c] += h + gap;
+        }
+        return heights.Max() + pad;
+    }
+
+    private void WasteCard(Graphics g, Rectangle r, WasteInfo w, ChecklistCharacter? who, DateTime now)
+    {
+        var mode = g.SmoothingMode;
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using (var path = Theme.Rounded(r, D(8)))
+        {
+            using (var fill = new SolidBrush(CardPainter.Back)) g.FillPath(fill, path);
+            using var pen = new Pen(Theme.Line);
+            g.DrawPath(pen, path);
+        }
+        using (var bar = new SolidBrush(CardPainter.Waste)) g.FillRectangle(bar, r.X + 1, r.Y + D(6), D(3), r.Height - D(12));
+        g.SmoothingMode = mode;
+        var top = new Rectangle(r.X + D(12), r.Y + D(5), r.Width - D(22), D(20));
+        var bottom = new Rectangle(r.X + D(12), r.Y + D(25), r.Width - D(22), D(20));
+        var value = DrawRight(g, top, (w.Value, _bold, Theme.Text));
+        TextRenderer.DrawText(g, w.Label, _bold, Rectangle.FromLTRB(top.X, top.Y, value - D(8), top.Bottom), Theme.Text, Flags);
+        var lost = DrawRight(g, bottom, ("lost in ", _small, CardPainter.WasteText), (CharacterSummary.Short(w.LostUtc - now), _smallBold, CardPainter.WasteText));
+        TextRenderer.DrawText(g, who?.Name ?? "Account", _small, Rectangle.FromLTRB(bottom.X, bottom.Y, lost - D(8), bottom.Bottom),
+            who is { Class: > 0 } ? ClassInfo.Color(who.Class) : Theme.Dim, Flags);
+    }
+
+    private static int DrawRun(Graphics g, int x, Rectangle line, string text, Font font, Color color)
+    {
+        var w = TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+        TextRenderer.DrawText(g, text, font, new Rectangle(x, line.Y, Math.Max(0, Math.Min(w + 2, line.Right - x)), line.Height), color, Flags);
+        return x + w;
+    }
+
+    /// <summary>Text pieces ending at the right edge of <paramref name="line"/>; returns where they start.</summary>
+    private static int DrawRight(Graphics g, Rectangle line, params (string Text, Font Font, Color Color)[] runs)
+    {
+        var x = line.Right - runs.Sum(r => TextRenderer.MeasureText(r.Text, r.Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width);
+        var start = x;
+        foreach (var (text, font, color) in runs) x = DrawRun(g, x, new Rectangle(line.X, line.Y, line.Width + D0, line.Height), text, font, color);
+        return start;
+    }
+
+    private const int D0 = 4;
+
+    private int HitIndex(Point p)
+    {
+        for (var i = 0; i < _targets.Count; i++)
+            if (_targets[i].Bounds.Contains(p))
+                return i;
+        return -1;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        _mouse = e.Location;
+        var hit = HitIndex(e.Location);
+        var hot = hit >= 0 && _targets[hit].Clickable ? hit : -1;
+        Cursor = hot >= 0 ? Cursors.Hand : Cursors.Default;
+        if (hot == _hot) return;
+        _hot = hot;
+        Invalidate();
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _mouse = new Point(-1, -1);
+        _hot = -1;
+        Invalidate();
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        var hit = HitIndex(e.Location);
+        if (hit >= 0) TargetClicked?.Invoke(_targets[hit], e.Button);
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        if (FindForm() is { } f && f.ContainsFocus) Focus(); // the mouse wheel scrolls the cards
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _paint.Dispose();
+            foreach (var f in new[] { _title, _sub, _label, _bold, _small, _smallBold }) f.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}
+
+/// <summary>The checklist window: every character as a card, what is about to go to waste on top.</summary>
+internal sealed class ChecklistForm : Form
+{
+    private readonly ChecklistBook _book;
+    private readonly CardsView _view;
+    private readonly Button _overlay;
+
+    public ChecklistForm(ChecklistBook book, ChecklistActions actions, Func<string?> current, Action toggleOverlay)
+    {
+        _book = book;
+        Text = "Character checklist – " + KitText.AppName;
+        Icon = KitApp.AppIcon(32);
+        BackColor = Theme.Back;
+        ForeColor = Theme.Text;
+        Font = Theme.Ui(9.5f);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        StartPosition = FormStartPosition.Manual;
+        MinimumSize = new Size(D(380), D(300));
+        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1600, 900);
+        // the size of the old table window does not fit the cards
+        var bounds = book.WindowW > 0 && book.WindowVersion >= 2
+            ? new Rectangle(book.WindowX, book.WindowY, book.WindowW, book.WindowH)
+            : new Rectangle(area.X + area.Width / 8, area.Y + area.Height / 10, Math.Min(D(1010), area.Width * 7 / 8), Math.Min(D(820), area.Height * 8 / 10));
+        Bounds = Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(bounds)) ? bounds : new Rectangle(area.Location + new Size(40, 40), bounds.Size);
+
+        var top = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false,
+            Padding = new Padding(D(14), D(8), D(10), D(6)), BackColor = Theme.Panel,
+        };
+        top.Controls.Add(Btn("+ Character", (_, _) => actions.AddCharacter(this)));
+        top.Controls.Add(Btn("+ Line", (_, _) => actions.AddRow(this)));
+        _overlay = Btn("", (_, _) => toggleOverlay());
+        top.Controls.Add(_overlay);
+        top.Controls.Add(new Label
+        {
+            AutoSize = true, ForeColor = Theme.Dim, Margin = new Padding(D(10), D(7), 0, 0), UseMnemonic = false,
+            Text = "Click a checkmark or a counter to change it · right-click a name or a line for more",
+        });
+
+        _view = new CardsView(book, current) { Dock = DockStyle.Fill };
+        _view.TargetClicked += (t, b) => actions.Click(t, b, this);
+        Controls.Add(_view);
+        Controls.Add(top);
+        RefreshCards();
+    }
+
+    private int D(int px) => (int)Math.Round(px * DeviceDpi / 96f);
+
+    /// <summary>A preview: shown without taking the focus.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool Quiet { get; init; }
+
+    protected override bool ShowWithoutActivation => Quiet;
+
+    public void RefreshCards()
+    {
+        _overlay.Text = _book.Overlay ? "Hide the overlay" : "Show the overlay in the game";
+        _view.RefreshCards();
+    }
+
+    public static Button Btn(string text, EventHandler click)
+    {
+        var b = new Button
+        {
+            Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Theme.Header, ForeColor = Theme.Text,
+            Margin = new Padding(0, 3, 8, 3), Padding = new Padding(6, 1, 6, 1), Cursor = Cursors.Hand, UseMnemonic = false,
+        };
+        b.FlatAppearance.BorderColor = Theme.Line;
+        b.FlatAppearance.MouseOverBackColor = Theme.Hover;
+        b.Click += click;
+        return b;
+    }
+
+    /// <summary>The window and the overlay with made-up characters (or the real ones: nothing is saved) as PNGs.</summary>
+    public static int Preview(string png, bool real)
     {
         L.Lang = "en"; // as in the kit (the meter module sets it)
+        ChecklistBook book;
+        string? current;
+        if (real)
+        {
+            book = ChecklistBook.Load(Path.Combine(KitPaths.Root, "characters.json"));
+            book.FilePath = null;
+            current = book.Characters.Where(c => c.Game.Count > 0).MaxBy(c => c.Game.Values.Max(v => v.SeenMs))?.Name;
+        }
+        else
+        {
+            book = MadeUp();
+            current = "Jolan";
+        }
+        (book.WindowX, book.WindowY, book.WindowW, book.WindowH, book.WindowVersion) = (-4000, 0, 1010, 860, 2);
+        var actions = new ChecklistActions(book, () => current, () => { });
+        using (var f = new ChecklistForm(book, actions, () => current, () => { }) { Quiet = true, ShowInTaskbar = false })
+        {
+            f.Location = new Point(-4000, 0); // off every screen, without taking the focus
+            f.Show();
+            Application.DoEvents();
+            using var bmp = new Bitmap(f.Width, f.Height);
+            f.DrawToBitmap(bmp, new Rectangle(Point.Empty, f.Size));
+            bmp.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+            f.Close();
+        }
+        book.OverlayX = -4000;
+        book.OverlayY = 0;
+        using (var o = new CharacterOverlay(book, actions, () => current, () => false, () => { }, () => { }))
+        {
+            o.RefreshCard();
+            using var bmp = new Bitmap(o.Width, o.Height);
+            o.DrawToBitmap(bmp, new Rectangle(Point.Empty, o.Size));
+            bmp.Save(Path.ChangeExtension(png, null) + "-overlay.png", System.Drawing.Imaging.ImageFormat.Png);
+            o.Close();
+        }
+        return 0;
+    }
+
+    private static ChecklistBook MadeUp()
+    {
         var book = ChecklistBook.New(DateTime.UtcNow);
         var cols = book.Columns;
         string Id(string name) => cols.First(c => c.Name == name).Id;
@@ -694,7 +803,7 @@ internal sealed class ChecklistForm : Form
             // game: Odyle energy, its bonus, Nightmare tickets, Ascension trial entries
             ("Aerin", 12, 258_200, [840, 1200, 14, 0], 2 * 86_400_000L, 10, ["Corridors", "FT/Uru", "Den/Vak", "Krao"], "Guard HM"),
             ("Borka", 17, 237_300, [520, 0, 9, 1], 5 * 3_600_000L, 6, ["FT/Uru", "Den/Vak"], ""),
-            ("Jolan", 13, 232_900, [15, 2000, 2, 3], 60_000L, 3, ["Corridors"], "weapon + guard HM"),
+            ("Jolan", 13, 232_900, [535, 2000, 8, 3], 60_000L, 3, ["Corridors"], "weapon + guard HM"),
             ("Faron", 14, 0, [], 0, 0, [], "FT DEN 10x trans"),
         };
         foreach (var r in rows)
@@ -705,8 +814,8 @@ internal sealed class ChecklistForm : Form
                 book.TakeCounters(r.Name, new Dictionary<uint, KitCounter>
                 {
                     [GameCounters.OdyleEnergy] = new(GameCounters.OdyleEnergy, r.Game[0], r.Game[1], 0, 0),
-                    [GameCounters.Nightmare] = new(GameCounters.Nightmare, r.Game[2], 0, 0, 0),
-                    [GameCounters.AscensionTrial] = new(GameCounters.AscensionTrial, r.Game[3], 0, 0, 0),
+                    [GameCounters.Nightmare] = new(GameCounters.Nightmare, r.Game[2], 11, 0, 0),
+                    [GameCounters.AscensionTrial] = new(GameCounters.AscensionTrial, r.Game[3], 10, 0, 0),
                     [GameCounters.ShugoFestival] = new(GameCounters.ShugoFestival, 21, 0, 0, 0),
                     [GameCounters.DimensionalInvasion] = new(GameCounters.DimensionalInvasion, 6, 0, 0, 0),
                 }, now - r.SeenAgo);
@@ -714,31 +823,17 @@ internal sealed class ChecklistForm : Form
             foreach (var d in r.Done) ch.Set(Id(d), "1");
             ch.Set(Id("Notes"), r.Note);
         }
-        book.WindowW = 1280;
-        book.WindowH = 300;
-        book.WindowX = -4000;
-        book.WindowY = 0;
-        using var f = new ChecklistForm(book, () => "Jolan");
-        f.Show();
-        Application.DoEvents();
-        using var bmp = new Bitmap(f.Width, f.Height);
-        f.DrawToBitmap(bmp, new Rectangle(Point.Empty, f.Size));
-        bmp.Save(png, System.Drawing.Imaging.ImageFormat.Png);
-        f.Close();
-        return 0;
+        return book;
     }
-
-    // ----- window ----------------------------------------------------------------------------------------------------
 
     public void SaveBounds()
     {
         var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-        (_book.WindowX, _book.WindowY, _book.WindowW, _book.WindowH) = (b.X, b.Y, b.Width, b.Height);
+        (_book.WindowX, _book.WindowY, _book.WindowW, _book.WindowH, _book.WindowVersion) = (b.X, b.Y, b.Width, b.Height, 2);
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (_grid.IsCurrentCellInEditMode) _grid.EndEdit();
         SaveBounds();
         _book.Save();
         base.OnFormClosing(e);
@@ -750,18 +845,221 @@ internal sealed class ChecklistForm : Form
         DarkTitle(Handle);
     }
 
-    private static void DarkTitle(IntPtr handle)
+    public static void DarkTitle(IntPtr handle)
     {
         var on = 1;
         _ = DwmSetWindowAttribute(handle, 20, ref on, sizeof(int));
     }
 
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) _bold.Dispose();
-        base.Dispose(disposing);
-    }
-
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+}
+
+/// <summary>
+/// The card of the character you play, on top of the game like the Shugo app's overlay: borderless, never takes the
+/// focus, shows only while Aion 2 (or the kit) is in front. Drag it anywhere; right-click for its menu.
+/// </summary>
+internal sealed class CharacterOverlay : Form
+{
+    private readonly ChecklistBook _book;
+    private readonly ChecklistActions _actions;
+    private readonly Func<string?> _current;
+    private readonly Func<bool> _live;
+    private readonly Action _open;
+    private readonly Action _hide;
+    private readonly CardPainter _paint;
+    private readonly List<CardTarget> _targets = new();
+    private readonly System.Windows.Forms.Timer _timer;
+    private readonly ContextMenuStrip _menu = Theme.Menu();
+    private CharacterSummary? _card;
+    private Point _mouse = new(-1, -1);
+    private int _hot = -1;
+    private Point? _press;
+    private Point _grab;
+    private bool _dragging;
+
+    public CharacterOverlay(ChecklistBook book, ChecklistActions actions, Func<string?> current, Func<bool> live, Action open, Action hide)
+    {
+        _book = book;
+        _actions = actions;
+        _current = current;
+        _live = live;
+        _open = open;
+        _hide = hide;
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        TopMost = true;
+        StartPosition = FormStartPosition.Manual;
+        BackColor = CardPainter.Back;
+        Opacity = 0.94;
+        DoubleBuffered = true;
+        Text = "Errors Daeva Kit – character";
+        _paint = new CardPainter(DeviceDpi / 96f);
+        RefreshCard();
+        Location = Place();
+        _timer = new System.Windows.Forms.Timer { Interval = 400 };
+        _timer.Tick += (_, _) => UpdateVisibility();
+        _timer.Start();
+        UpdateVisibility();
+    }
+
+    protected override bool ShowWithoutActivation => true;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= Theme.WS_EX_TOOLWINDOW | Theme.WS_EX_NOACTIVATE | Theme.WS_EX_TOPMOST;
+            return cp;
+        }
+    }
+
+    /// <summary>The character logged in, else the one seen last.</summary>
+    private ChecklistCharacter? Character()
+    {
+        var name = _current();
+        return _book.Characters.FirstOrDefault(c => c.Name == name)
+               ?? _book.Characters.Where(c => c.Game.Count > 0).MaxBy(c => c.Game.Values.Max(v => v.SeenMs))
+               ?? _book.Characters.FirstOrDefault();
+    }
+
+    public void RefreshCard()
+    {
+        var ch = Character();
+        _card = ch is null ? null : CharacterSummary.Build(_book, ch, DateTime.UtcNow);
+        if (_card is not null)
+        {
+            var size = new Size(_paint.CardWidth, _paint.Measure(_card, _paint.CardWidth));
+            if (Size != size)
+            {
+                Size = size;
+                using var path = Theme.Rounded(new RectangleF(0, 0, size.Width, size.Height), _paint.D(10));
+                Region = new Region(path);
+            }
+        }
+        Invalidate();
+    }
+
+    private void UpdateVisibility()
+    {
+        var show = _book.Overlay && _card is not null && (!_live() || GameFront.GameOrKitInFront() || _menu.Visible || _dragging);
+        if (show && !Visible) Show();
+        else if (!show && Visible) Hide();
+    }
+
+    private Point Place()
+    {
+        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
+        var home = new Point(area.X + _paint.D(8), area.Y + area.Height / 4);
+        var p = _book.OverlayX is { } x && _book.OverlayY is { } y ? new Point(x, y) : home;
+        if (p.X <= -4000) return p; // a preview
+        // back on a screen if that one is gone
+        return Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(new Rectangle(p, Size))) ? p : home;
+    }
+
+    public void ResetPosition()
+    {
+        _book.OverlayX = _book.OverlayY = null;
+        Location = Place();
+        _book.Save();
+    }
+
+    public void SavePosition()
+    {
+        if (_book.OverlayX == Left && _book.OverlayY == Top) return;
+        _book.OverlayX = Left;
+        _book.OverlayY = Top;
+        _book.Save();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        Theme.Setup(g);
+        _targets.Clear();
+        if (_card is null) return;
+        _paint.Paint(g, _card, Point.Empty, Width, _card.Character.Name == _current(), _targets, _mouse);
+    }
+
+    private int HitIndex(Point p)
+    {
+        for (var i = 0; i < _targets.Count; i++)
+            if (_targets[i].Bounds.Contains(p))
+                return i;
+        return -1;
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left) return;
+        _press = e.Location;
+        _grab = e.Location;
+        _dragging = false;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_press is { } start && e.Button == MouseButtons.Left)
+        {
+            if (!_dragging && (Math.Abs(e.X - start.X) > _paint.D(4) || Math.Abs(e.Y - start.Y) > _paint.D(4))) _dragging = true;
+            if (_dragging) Location = new Point(Cursor.Position.X - _grab.X, Cursor.Position.Y - _grab.Y);
+            return;
+        }
+        _mouse = e.Location;
+        var hit = HitIndex(e.Location);
+        var hot = hit >= 0 && _targets[hit].Clickable ? hit : -1;
+        Cursor = hot >= 0 ? Cursors.Hand : Cursors.Default;
+        if (hot == _hot) return;
+        _hot = hot;
+        Invalidate();
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _mouse = new Point(-1, -1);
+        _hot = -1;
+        Invalidate();
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        var dragged = _dragging;
+        _press = null;
+        _dragging = false;
+        if (dragged)
+        {
+            SavePosition();
+            return;
+        }
+        var hit = HitIndex(e.Location);
+        if (e.Button == MouseButtons.Right && (hit < 0 || _targets[hit].Part == CardPart.Header))
+        {
+            _menu.Items.Clear();
+            _menu.Items.Add(new ToolStripMenuItem("Open the checklist", null, (_, _) => _open()));
+            if (hit >= 0) _menu.Items.Add(new ToolStripMenuItem($"{_targets[hit].Character.Name} …", null,
+                (_, _) => _actions.CharacterMenu(_targets[hit].Character, this)));
+            _menu.Items.Add(new ToolStripSeparator());
+            _menu.Items.Add(new ToolStripMenuItem("Put it back at the left edge", null, (_, _) => ResetPosition()));
+            _menu.Items.Add(new ToolStripMenuItem("Hide the overlay", null, (_, _) => _hide()));
+            _menu.Show(Cursor.Position);
+            return;
+        }
+        if (hit >= 0) _actions.Click(_targets[hit], e.Button, this);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _timer.Dispose();
+            _menu.Dispose();
+            _paint.Dispose();
+        }
+        base.Dispose(disposing);
+    }
 }

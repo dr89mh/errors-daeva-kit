@@ -91,6 +91,12 @@ internal sealed class ChecklistBook
     public int WindowY { get; set; }
     public int WindowW { get; set; }
     public int WindowH { get; set; }
+    /// <summary>2: the bounds are of the window with the cards (the old table window was much smaller).</summary>
+    public int WindowVersion { get; set; }
+    /// <summary>The card of the logged-in character on top of the game (like the Shugo app's overlay), and where.</summary>
+    public bool Overlay { get; set; } = true;
+    public int? OverlayX { get; set; }
+    public int? OverlayY { get; set; }
 
     /// <summary>Where it is saved; null: not saved (previews, tests).</summary>
     [JsonIgnore]
@@ -306,6 +312,21 @@ internal static class GameCounters
 
     /// <summary>Counters of the account: the same for every character.</summary>
     public static bool IsShared(uint id) => id is 1 or 8 or 15 or 101 or 60000009;
+
+    /// <summary>Tickets: shown as chips on the card; full ones lose the refill of the daily reset.</summary>
+    public static bool IsTicket(uint id) => id is Nightmare or ShugoFestival or DimensionalInvasion;
+
+    /// <summary>Counters the daily reset fills up again (the others are weekly or unknown).</summary>
+    public static bool IsDaily(uint id) => false;
+
+    /// <summary>A short name for a ticket chip.</summary>
+    public static string ShortName(uint id, string fallback) => id switch
+    {
+        Nightmare => "Nightmare",
+        ShugoFestival => "Shugo",
+        DimensionalInvasion => "Invasion",
+        _ => fallback,
+    };
 
     public static int MaxOf(uint id) => Known.TryGetValue(id, out var i) ? i.Max : 0;
 

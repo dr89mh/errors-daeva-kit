@@ -59,10 +59,6 @@ internal sealed class MeterForm : Form
 
     public event Action<int, RowView, Mode>? RowClicked;
 
-    /// <summary>Round trip to the game server in ms (NaN: unknown), shown in the title.</summary>
-    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public Func<double>? Ping { get; set; }
-
     /// <summary>Personal bests from the history: fastest kill of a boss (by NPC code), fastest complete run (by zone).</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Func<uint, long?>? BestKill { get; set; }
@@ -267,15 +263,6 @@ internal sealed class MeterForm : Form
         var right = title.Right - K(4);
         var time = info is null ? "" : Fmt.Duration(info.DurationMs);
         if (!ShowBoss && info?.BossHp is { } hp) time = $"{(hp * 100).ToString("0", L.Culture)} %  ·  {time}";
-        // the ping left of the time: green below 80 ms, yellow below 150 ms, red above
-        if (_settings.ShowPing && Ping?.Invoke() is { } ping && !double.IsNaN(ping))
-        {
-            var text = ping.ToString("0", L.Culture) + " ms";
-            var pw = TextRenderer.MeasureText(text, _fSmall).Width;
-            var color = ping < 80 ? Theme.Live : ping < 150 ? Color.FromArgb(230, 200, 90) : Theme.Danger;
-            Theme.Str(g, text, _fSmall, new Rectangle(right - pw, 0, pw, HeaderH), Theme.Alpha(color, 220), Theme.Right);
-            right -= pw + K(8);
-        }
         var timeW = TextRenderer.MeasureText(time, _fSmall).Width;
         var name = info?.Title ?? L.AppName;
         if (FightId == MeterEngine.Total && info is not null) name = info.Title;

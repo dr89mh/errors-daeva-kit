@@ -56,8 +56,9 @@ internal static class Program
                 Console();
                 return SharedCommand.Run(System.Console.Out);
             case "checklist-preview":
-                // development: the checklist window with made-up characters as a picture (nothing is saved)
-                return args.Length < 2 ? Usage() : ChecklistForm.Preview(args[1]);
+                // development: the checklist window and the overlay with made-up characters (--real: yours) as pictures
+                // (nothing is saved)
+                return args.Length < 2 ? Usage() : ChecklistForm.Preview(args[1], args.Contains("--real"));
             case "report-preview":
                 // development: the "Report a problem" dialog as a picture (nothing is sent)
                 return args.Length < 2 ? Usage() : ProblemReport.Preview(args[1]);

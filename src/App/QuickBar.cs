@@ -1,8 +1,5 @@
-using System.Diagnostics;
 using System.Drawing;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
-using CubeRadar.Core.Capture;
 using DaevaKit.Kit;
 using DpsMeter.App;
 
@@ -28,16 +25,13 @@ internal sealed class QuickBar : Form
     private readonly KitSettings _settings;
     private readonly System.Windows.Forms.Timer _timer;
     private readonly Font _font;
-    private readonly Font _small;
     private readonly ContextMenuStrip _menu = Theme.Menu();
     private readonly List<(Rectangle Bounds, IKitModule? Module)> _cells = new();
-    private Rectangle _logoCell, _pingCell;
+    private Rectangle _logoCell;
     private int _hover = -2; // -1 = logo, 0.. = modules
     private Point? _press;
     private Point _grab;
     private bool _dragging;
-    private int _lastPid = -1;
-    private bool _lastPidIsGame;
 
     public QuickBar(KitApp kit, IKitModule[] modules, KitSettings settings)
     {
@@ -53,7 +47,6 @@ internal sealed class QuickBar : Form
         DoubleBuffered = true;
         Text = "Errors Daeva Kit – quick bar";
         _font = Theme.Ui(9.5f, FontStyle.Bold);
-        _small = Theme.Ui(8.5f);
         Relayout();
         Location = Place();
         _timer = new System.Windows.Forms.Timer { Interval = 300 };
@@ -77,7 +70,7 @@ internal sealed class QuickBar : Form
 
     // ----- layout and drawing -----------------------------------------------------------------------------------------
 
-    /// <summary>Cells from left to right: logo, one per module, ping.</summary>
+    /// <summary>Cells from left to right: logo, one per module (the ping has its own box: the ping module).</summary>
     private void Relayout()
     {
         _cells.Clear();
@@ -93,8 +86,6 @@ internal sealed class QuickBar : Form
             x += w;
         }
         x += D(4);
-        _pingCell = new Rectangle(x, 0, D(78), h);
-        x = _pingCell.Right + D(4);
         Size = new Size(x, h);
         using var path = Theme.Rounded(new RectangleF(0, 0, Width, Height), D(9));
         Region = new Region(path);
@@ -116,10 +107,7 @@ internal sealed class QuickBar : Form
         var logo = D(30);
         KitStyle.DrawLogo(g, new Rectangle(_logoCell.Left + (_logoCell.Width - logo) / 2 + D(2), (r.Height - logo) / 2, logo, logo));
         using (var sep = new Pen(Theme.Line))
-        {
             g.DrawLine(sep, _logoCell.Right + D(2), D(9), _logoCell.Right + D(2), r.Height - D(9));
-            g.DrawLine(sep, _pingCell.Left - D(2), D(9), _pingCell.Left - D(2), r.Height - D(9));
-        }
 
         // one switch per module
         for (var i = 0; i < _cells.Count; i++)
@@ -137,14 +125,6 @@ internal sealed class QuickBar : Form
                 using (var dot = new SolidBrush(KitStyle.Red))
                     g.FillEllipse(dot, icon.Right - D(4), icon.Top - D(2), D(6), D(6));
         }
-
-        // ping
-        var ms = _kit.Live ? _kit.PingMs : double.NaN;
-        var color = !_kit.Connected && _kit.Live ? Theme.Faint
-            : double.IsNaN(ms) ? Theme.Dim : ms < 60 ? Theme.Live : ms < 120 ? Theme.Accent : Theme.Danger;
-        using (var dot = new SolidBrush(color)) g.FillEllipse(dot, _pingCell.Left + D(10), r.Height / 2 - D(4), D(8), D(8));
-        var label = !_kit.Live ? "replay" : !_kit.Connected ? "offline" : double.IsNaN(ms) ? "– ms" : $"{ms:0} ms";
-        Theme.Str(g, label, _small, new Rectangle(_pingCell.Left + D(24), 0, _pingCell.Width - D(26), r.Height), Theme.Dim, Theme.Left);
     }
 
     private void Fill(Graphics g, Rectangle cell)
@@ -275,32 +255,11 @@ internal sealed class QuickBar : Form
         {
             ModeOff => false,
             ModeAlways => true,
-            _ => GameOrKitInFront() || _menu.Visible || _dragging,
+            _ => GameFront.GameOrKitInFront() || _menu.Visible || _dragging,
         };
         if (show && !Visible) Show();
         else if (!show && Visible) Hide();
         if (Visible) Invalidate();
-    }
-
-    private bool GameOrKitInFront()
-    {
-        GetWindowThreadProcessId(GetForegroundWindow(), out var pid);
-        if (pid == 0) return false;
-        if (pid == Environment.ProcessId) return true;
-        if (pid != _lastPid)
-        {
-            _lastPid = (int)pid;
-            try
-            {
-                using var p = Process.GetProcessById((int)pid);
-                _lastPidIsGame = GameProcessLocator.ProcessNames.Contains(p.ProcessName, StringComparer.OrdinalIgnoreCase);
-            }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-            {
-                _lastPidIsGame = false;
-            }
-        }
-        return _lastPidIsGame;
     }
 
     /// <summary>Module states changed: redraw at once.</summary>
@@ -316,11 +275,6 @@ internal sealed class QuickBar : Form
         Relayout();
     }
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
-
-    [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
     protected override void Dispose(bool disposing)
     {
@@ -328,7 +282,6 @@ internal sealed class QuickBar : Form
         {
             _timer.Dispose();
             _font.Dispose();
-            _small.Dispose();
             _menu.Dispose();
         }
         base.Dispose(disposing);

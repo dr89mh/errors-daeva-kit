@@ -26,11 +26,7 @@ public sealed class Pipeline : IDisposable
             CombatDecoder.Decode(meta.Opcode, body, flow.TimeMs, _events);
             foreach (var e in _events)
             {
-                if (e is PongEvent pong)
-                {
-                    if (!TickWithPackets && Live) Ping.OnPong(pong.Echoed);
-                    continue;
-                }
+                if (e is PongEvent) continue; // the ping is the kit's (ping module)
                 _engine.OnEvent(e);
             }
         };
@@ -39,12 +35,6 @@ public sealed class Pipeline : IDisposable
 
     /// <summary>Replay / report: advance the engine clock with every packet instead of a wall clock.</summary>
     public bool TickWithPackets { get; }
-
-    /// <summary>Packets come from the network card of this PC (not from a file): only then the ping means something.</summary>
-    public bool Live { get; init; }
-
-    /// <summary>Round trip to the game server, from the ping the client sends every 10 s.</summary>
-    public PingMeter Ping { get; } = new();
 
     /// <summary>A game stream has been recognised.</summary>
     public bool Connected { get; private set; }

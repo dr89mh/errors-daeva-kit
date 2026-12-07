@@ -133,7 +133,7 @@ internal sealed class MeterModule : IKitModule, IKitCollector
             _ui = SynchronizationContext.Current;
             Engine = new MeterEngine(GameData.Load());
             settings.Apply(Engine);
-            Pipe = new Pipeline(Engine) { Live = host.Live };
+            Pipe = new Pipeline(Engine);
             _opcodes = new OpcodeUpdate(() => host.AutoUpdate);
             // history and names only live: a replay is no new fight, and its ids are not today's
             History = new History(host.Live ? AppPaths.History : null);
@@ -216,7 +216,6 @@ internal sealed class MeterModule : IKitModule, IKitCollector
 
             Meter = new MeterForm(Engine, _settings, EmptyText)
             {
-                Ping = () => Pipe.Ping.Ms,
                 BestKill = code => _history.BestKill(code)?.DurationMs,
                 BestRun = zone => _history.BestRun(zone)?.DurationMs,
                 TestBest = (seconds, cls) => _settings.TestBests.TryGetValue($"{seconds}/{cls}", out var best) ? best : null,
@@ -568,13 +567,6 @@ internal sealed class MeterModule : IKitModule, IKitCollector
                 _settings.Save();
                 Meter.Refresh(force: true);
             }, _settings.Streamer));
-            if (_host.Live)
-                items.Add(Item(L.T("Show ping", "Ping anzeigen"), () =>
-                {
-                    _settings.ShowPing = !_settings.ShowPing;
-                    _settings.Save();
-                    Meter.Refresh(force: true);
-                }, _settings.ShowPing));
             items.Add(Item(L.T("Skill icons in the details", "Skill-Icons in den Details"), () =>
             {
                 _settings.SkillIcons = _icons.Enabled = !_settings.SkillIcons;

@@ -40,8 +40,6 @@ public sealed class Settings
     public bool ShowServer { get; set; } = true;
     /// <summary>Streamer mode: other players as class and number ("Cleric 2"), the user as "You".</summary>
     public bool Streamer { get; set; }
-    /// <summary>Ping to the game server in the meter title.</summary>
-    public bool ShowPing { get; set; } = true;
     /// <summary>Install new versions from GitHub by itself (never during a fight or inside an instance).</summary>
     public bool AutoUpdate { get; set; } = true;
     /// <summary>Boss fights: the percentage of a row is the damage on the boss against its max HP (loot needs 5 %),
