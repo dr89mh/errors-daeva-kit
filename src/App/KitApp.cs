@@ -524,12 +524,19 @@ internal sealed class KitApp : ApplicationContext, IKitHost
                 ? $"Install update {r.Version.ToString(3)} now"
                 : "Check for updates", UpdateClicked));
         }
+        _menu.Items.Add(Item("Report a problem …", () => ReportProblem()));
         _menu.Items.Add(Item("Exit", ExitThread));
         // the submenus get the dark look as well
         foreach (var item in _menu.Items.OfType<ToolStripMenuItem>())
             foreach (var sub in item.DropDownItems.OfType<ToolStripMenuItem>().Where(s => s.HasDropDownItems))
                 sub.DropDown.Renderer = _menu.Renderer;
     }
+
+    /// <summary>One line per module for a problem report: on or off (not the status: it can name a fight).</summary>
+    public IEnumerable<string> ModuleLines() => _modules.Select(m => $"{m.Name}: {(IsRunning(m) ? "on" : "off")}");
+
+    /// <summary>"Report a problem": a note and the error logs to the guild's admin.</summary>
+    public void ReportProblem(IWin32Window? owner = null) => ProblemReport.Show(this, owner);
 
     /// <summary>The quick bar's options, for the tray menu, the kit window and the bar itself.</summary>
     public void FillBarMenu(ToolStripItemCollection items)

@@ -34,7 +34,9 @@ the skill icons from NCSOFT's official game data server (can be switched off).
 - **DPS test on a dummy:** menu → **DPS test on a dummy** → 60 or 120 seconds. The test starts with your first hit,
   counts only your own damage (with your summons) and runs exactly that long, pauses included. A bar under the title
   shows the time left, then the result with your best for the class and length (**new PB ★** when you beat it). The
-  result stays on screen until you pick another fight; **Cancel the test** stops it.
+  result stays on screen until you pick another fight; **Cancel the test** stops it. Every finished test is noted in
+  `%APPDATA%\DpsMeter\tests.jsonl` (time, length, class, CP, DPS; no names). **Share my results with the guild** sends
+  the new ones to the guild's admin, who sees what each class does at its CP (`DaevaKit shared`).
 - **Boss bar:** the boss HP in % and as numbers, and **"kill in ≈ 2:02"**: the HP left divided by the party's damage on
   the boss over the last two minutes. On 15 recorded boss kills about half of the estimates were within ±25 % of the
   real time; it gets better the steadier the fight. Once you have killed the boss, the bar also shows your best kill

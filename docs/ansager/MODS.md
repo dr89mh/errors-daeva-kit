@@ -84,7 +84,8 @@ target, or "you"), `{stack}`, `{hp}`, `{npc}`, `{phase}`.
 service `server/upload-worker`. `DaevaKit ansager collect` downloads all new uploads to `%APPDATA%\RaidAnsager\uploads`
 and then runs the analysis over these uploads and your own fight logs. `--delete` removes the collected uploads from
 the service, `--no-analysis` only downloads. The admin token is read from `%APPDATA%\RaidAnsager\admin-token.txt` and
-never belongs in the repo.
+never belongs in the repo. The kit's other shares (problem reports, DPS test results) come through the same service;
+collect puts them apart in `%APPDATA%\DaevaKit\shared\<kind>`, and `DaevaKit shared` lists them.
 
 `DaevaKit ansager analyze` takes recordings, and also fight logs (`.jsonl`), whole folders and the members' zip
 exports. The same pull from several members (same boss, start ±15 s) counts once. For every boss skill it measures:

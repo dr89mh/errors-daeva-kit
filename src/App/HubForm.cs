@@ -157,6 +157,7 @@ internal sealed class HubForm : Form
             menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
             menu.Show((Control)b!, new Point(0, ((Control)b!).Height));
         }));
+        _footer.Controls.Add(Btn("Report a problem", (_, _) => _kit.ReportProblem(this)));
         var quit = Btn("Exit the kit", (_, _) => _kit.Exit());
         quit.ForeColor = KitStyle.RedText;
         _footer.Controls.Add(quit);

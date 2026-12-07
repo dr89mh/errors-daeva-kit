@@ -19,6 +19,8 @@
     <Compile Include="..\..\src\Kit\KitFiles.cs" Link="Kit\KitFiles.cs" />
     <Compile Include="..\..\src\App\Checklist.cs" Link="App\Checklist.cs" />
     <Compile Include="..\..\src\Kit\GameCounters.cs" Link="Kit\GameCounters.cs" />
+    <Compile Include="..\..\src\Kit\KitShare.cs" Link="Kit\KitShare.cs" />
+    <Compile Include="..\..\src\App\SharedCommand.cs" Link="App\SharedCommand.cs" />
   </ItemGroup>
 
   <ItemGroup>

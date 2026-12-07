@@ -120,16 +120,24 @@ updates** does it by hand.
 The kit only reads and sends nothing to the game. It goes online only:
 
 - for updates (GitHub), which you can switch off;
-- for the raid announcer, when you choose **Upload logs for the timers** yourself (see its
-  [README](docs/ansager/README.md)).
+- when you share something with the guild's admin yourself, through the guild's small upload service (a Cloudflare
+  Worker, [`server/upload-worker`](server/upload-worker)). Nothing goes out without your click, never player names:
+  - **Upload logs for the timers** (raid announcer, see its [README](docs/ansager/README.md)): fight logs;
+  - **Share my results with the guild** (DPS meter → DPS test on a dummy): length, class, CP and DPS of your tests;
+  - **Report a problem** (kit window or tray menu): what you write, the kit and Windows versions, which modules are
+    on, the capture state and the error logs. Your Windows user name and PC name are removed. You get a code to tell
+    the admin.
+
+The admin collects all of it with `DaevaKit ansager collect` and sees the shares with `DaevaKit shared`.
 
 ## Problems
 
 - **"Aion 2 is not running" / "waiting for the game connection"** in the window's header: the game is not connected
   to the game server yet. **"no network adapter carries the game connection (VPN?)"** usually means that a VPN routes
   the game. Switch the VPN off for Aion 2.
-- **A module does not start:** the kit shows a message and writes the error to `%APPDATA%\DaevaKit\errors.log`. Send
-  this file along.
+- **A module does not start:** the kit shows a message and writes the error to `%APPDATA%\DaevaKit\errors.log`.
+- **Anything else that goes wrong:** **Report a problem** in the kit window (or the tray menu) sends a short note and
+  the error logs to the guild's admin. Tell the admin the code you get.
 - **No sound from the announcer:** muted (Ctrl+Alt+M)? Test with Ctrl+Alt+T. Windows needs an English voice
   (Settings → Time & language → Speech → Add voices).
 

@@ -42,7 +42,7 @@ public static class ReportCommand
             if (test > 0)
             {
                 engine.StartTest(test);
-                engine.TestFinished += (id, s, cls, dps) => w.WriteLine($"   DPS test finished: fight {id}, {s} s, class {ClassInfo.Tag(cls)}, {dps:#,0} DPS");
+                engine.TestFinished += (id, s, cls, dps, _) => w.WriteLine($"   DPS test finished: fight {id}, {s} s, class {ClassInfo.Tag(cls)}, {dps:#,0} DPS");
             }
             using (var pipe = new Pipeline(engine, tickWithPackets: true))
             {

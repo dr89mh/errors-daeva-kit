@@ -251,8 +251,9 @@ internal sealed class MeterModule : IKitModule
         }
 
         /// <summary>A finished DPS test: kept on screen (the next hits would start a new fight), a new best is saved.</summary>
-        private void TestFinished(int fight, int seconds, int cls, double dps)
+        private void TestFinished(int fight, int seconds, int cls, double dps, long power)
         {
+            if (_host.Live) TestLog.Add(DateTime.UtcNow, seconds, cls, power, dps); // not the tests of a replay
             void Apply()
             {
                 var key = $"{seconds}/{cls}";
@@ -267,6 +268,25 @@ internal sealed class MeterModule : IKitModule
             }
             if (Meter.IsHandleCreated) Meter.BeginInvoke(Apply);
             else Apply();
+        }
+
+        /// <summary>Sends the DPS test results not shared yet to the guild's admin (class, CP, length, DPS, time; no names).</summary>
+        private async Task ShareTests()
+        {
+            var lines = TestLog.Unsent();
+            if (lines.Count == 0) return;
+            if (MessageBox.Show($"Send your {lines.Count} new DPS test result(s) to the guild's admin?\n\n" +
+                                "Sent: length of the test, class, CP, DPS and the time. No names.\n\n" +
+                                "They help to see what each class does at its CP.", "Share DPS test results",
+                    MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            var data = Encoding.UTF8.GetBytes(string.Join("\n", lines) + "\n");
+            var result = await Task.Run(() => KitShare.SendAsync("dps-tests", [("dps-tests.jsonl", data)]));
+            if (result.Code is { } code)
+            {
+                TestLog.MarkSent(lines.Count);
+                _host.Notify("DPS test results shared", $"{lines.Count} result(s) sent (code {code}). Thank you!");
+            }
+            else _host.Notify("DPS test results not sent", result.Error ?? "", ToolTipIcon.Warning);
         }
 
         private void NewFight()
@@ -375,6 +395,12 @@ internal sealed class MeterModule : IKitModule
             foreach (var s in new[] { 60, 120 })
                 test.DropDownItems.Add(Item($"{s} seconds (starts with your first hit)", () => StartTest(s), armed == s));
             test.DropDownItems.Add(Item("Cancel the test", () => StartTest(0)));
+            test.DropDownItems.Add(new ToolStripSeparator());
+            var unsent = TestLog.Unsent().Count;
+            var share = Item(unsent > 0 ? $"Share my results with the guild ({unsent} new) …" : "Share my results with the guild (none new)",
+                () => _ = ShareTests());
+            share.Enabled = unsent > 0;
+            test.DropDownItems.Add(share);
             if (test.DropDown is ToolStripDropDownMenu testMenu)
             {
                 testMenu.ShowImageMargin = false;

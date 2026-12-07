@@ -51,9 +51,16 @@ internal static class Program
                 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
                 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
                 return CubeRadar.Cli.RadarCli.Run(args[1..]);
+            case "shared":
+                // the guild's admin: what members shared (after "DaevaKit ansager collect")
+                Console();
+                return SharedCommand.Run(System.Console.Out);
             case "checklist-preview":
                 // development: the checklist window with made-up characters as a picture (nothing is saved)
                 return args.Length < 2 ? Usage() : ChecklistForm.Preview(args[1]);
+            case "report-preview":
+                // development: the "Report a problem" dialog as a picture (nothing is sent)
+                return args.Length < 2 ? Usage() : ProblemReport.Preview(args[1]);
             default:
                 return Usage();
         }
@@ -77,6 +84,8 @@ internal static class Program
               DaevaKit meter …                          commands of the DPS meter (report, analysis, preview …)
               DaevaKit ansager …                        commands of the raid announcer (analyze, preview, check …)
               DaevaKit radar …                          commands of the cube radar (dump, census, devices …)
+              DaevaKit shared                           admin: problem reports and DPS test results members shared
+                                                        (collect them first with: DaevaKit ansager collect)
             """);
         return 2;
     }

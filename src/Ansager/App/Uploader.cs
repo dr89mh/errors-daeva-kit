@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using DaevaKit.Kit;
 using RaidAnsager.Engine;
 
 namespace RaidAnsager.App;
@@ -12,10 +13,10 @@ namespace RaidAnsager.App;
 /// </summary>
 public static class Uploader
 {
-    public const string DefaultService = "https://raidansager-upload.raidannouncer.workers.dev";
+    public const string DefaultService = KitShare.DefaultService;
 
     /// <summary>Same value as UPLOAD_TOKEN in server/upload-worker/wrangler.toml; not a secret.</summary>
-    public const string UploadToken = "ra1-StEqRMONlmt418Gtl69V-g3_";
+    public const string UploadToken = KitShare.UploadToken;
 
     private const long MaxZip = 15L * 1024 * 1024;
 
@@ -111,7 +112,9 @@ public static class Uploader
 
     public static string Inbox => Path.Combine(AppPaths.Root, "uploads");
 
-    /// <summary>Downloads every upload not yet in <see cref="Inbox"/>; optionally deletes the downloaded ones on the service.</summary>
+    /// <summary>Downloads every upload not yet collected: fight logs into <see cref="Inbox"/>, the kit's shares (problem
+    /// reports, DPS test results …) into <see cref="KitShare.SharedFolder"/>\&lt;kind&gt;. Optionally deletes the downloaded
+    /// ones on the service.</summary>
     public static async Task<(int New, int Total, string? Error)> CollectAsync(bool delete, TextWriter con)
     {
         if (!File.Exists(AdminTokenFile)) return (0, 0, L.T($"No admin token ({AdminTokenFile}).", $"Kein Admin-Schlüssel ({AdminTokenFile})."));
@@ -135,19 +138,36 @@ public static class Uploader
         {
             total++;
             var key = item.GetProperty("key").GetString()!;
-            var file = Path.Combine(Inbox, key.Replace("u/", "", StringComparison.Ordinal));
-            if (!File.Exists(file))
+            var name = key.Replace("u/", "", StringComparison.Ordinal);
+            var file = Path.Combine(Inbox, name);
+            if (!File.Exists(file) && !Collected(name))
             {
                 var bytes = await http.GetByteArrayAsync(Service + "/admin/file/" + Uri.EscapeDataString(key));
-                await File.WriteAllBytesAsync(file, bytes);
-                fresh++;
-                var fights = item.TryGetProperty("fights", out var n) ? n.ToString() : "?";
                 var version = item.TryGetProperty("version", out var v) ? v.ToString() : "?";
-                con.WriteLine($"  + {Path.GetFileName(file)}  ({fights} {L.T("fights", "Kämpfe")}, v{version})");
+                if (KitShare.KindOf(bytes) is { } kind)
+                {
+                    // not a fight log: kept apart, so that the timer analysis does not read it
+                    var dir = Path.Combine(KitShare.SharedFolder, kind);
+                    Directory.CreateDirectory(dir);
+                    await File.WriteAllBytesAsync(Path.Combine(dir, name), bytes);
+                    con.WriteLine($"  + {name}  ({kind}, v{version}) → {dir}");
+                }
+                else
+                {
+                    await File.WriteAllBytesAsync(file, bytes);
+                    var fights = item.TryGetProperty("fights", out var n) ? n.ToString() : "?";
+                    con.WriteLine($"  + {name}  ({fights} {L.T("fights", "Kämpfe")}, v{version})");
+                }
+                fresh++;
             }
             if (delete)
                 using (await http.DeleteAsync(Service + "/admin/file/" + Uri.EscapeDataString(key))) { }
         }
         return (fresh, total, null);
     }
+
+    /// <summary>A share collected before (in a kind folder of <see cref="KitShare.SharedFolder"/>).</summary>
+    private static bool Collected(string name) =>
+        Directory.Exists(KitShare.SharedFolder) &&
+        Directory.EnumerateFiles(KitShare.SharedFolder, name, SearchOption.AllDirectories).Any();
 }

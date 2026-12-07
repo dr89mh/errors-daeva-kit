@@ -351,8 +351,8 @@ public sealed class MeterEngine(GameData data)
     /// <summary>A DPS test waiting for the user's first hit: its length in seconds, 0 = none.</summary>
     public int TestArmed { get { lock (_gate) return _testArmed; } }
 
-    /// <summary>A finished DPS test: fight id, length in seconds, the user's class and DPS.</summary>
-    public event Action<int, int, int, double>? TestFinished;
+    /// <summary>A finished DPS test: fight id, length in seconds, the user's class, DPS and combat power (0 unknown).</summary>
+    public event Action<int, int, int, double, long>? TestFinished;
 
     /// <summary>
     /// DPS test on a dummy: ends the running fight; the user's next hit starts a fight of exactly
@@ -374,7 +374,7 @@ public sealed class MeterEngine(GameData data)
         f.LastMs = f.TestEndMs;
         End();
         if (f.Players.TryGetValue(_e.Self, out var me) && me.Damage > 0)
-            TestFinished?.Invoke(f.Id, f.TestSeconds, ClassOf(me), me.Damage / (double)f.TestSeconds);
+            TestFinished?.Invoke(f.Id, f.TestSeconds, ClassOf(me), me.Damage / (double)f.TestSeconds, _e.Power(_e.Self));
     }
 
     // ----- events -------------------------------------------------------------------------------------------------
