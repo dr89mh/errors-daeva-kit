@@ -13,6 +13,8 @@ public sealed class Entities
         public string? Name;
         public int Class;
         public PlayerFaction Faction;
+        /// <summary>Combat power, 0 = not seen yet.</summary>
+        public long Power;
     }
 
     public sealed class Npc
@@ -73,14 +75,31 @@ public sealed class Entities
     public void SetSelf(uint entity)
     {
         Self = entity;
-        PlayerOf(entity);
+        var p = PlayerOf(entity);
+        if (_selfPower > 0) p.Power = _selfPower;
     }
+
+    private long _selfPower;
+
+    /// <summary>Combat power of a player; entity 0 = the user (also kept for a later <see cref="SetSelf"/>).</summary>
+    public void SetPower(uint entity, long power)
+    {
+        if (entity == 0 || entity == Self)
+        {
+            _selfPower = power;
+            if (Self == 0) return;
+            entity = Self;
+        }
+        PlayerOf(entity).Power = power;
+    }
+
+    public long Power(uint entity) => _players.TryGetValue(entity, out var p) ? p.Power : 0;
 
     public void Named(uint entity, string name, PlayerFaction faction)
     {
         if (name.Length == 0 || name.All(char.IsDigit)) return;
         var p = PlayerOf(entity);
-        if (p.Name is not null && p.Name != name) p.Class = 0; // id taken over by another character
+        if (p.Name is not null && p.Name != name) (p.Class, p.Power) = (0, 0); // id taken over by another character
         p.Name = name;
         if (faction != PlayerFaction.Unknown) p.Faction = faction;
         _byName[name] = entity;

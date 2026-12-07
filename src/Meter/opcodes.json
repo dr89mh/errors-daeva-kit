@@ -17,6 +17,7 @@
     "BuffEnd": "0E 92",
     "PartyHp": "1B 92",
     "ForceHp": "2B 96",
-    "Pong": "03 36"
+    "Pong": "03 36",
+    "CombatPower": "56 36"
   }
 }

@@ -26,7 +26,9 @@ the skill icons from NCSOFT's official game data server (can be switched off).
 *Player names in the images are made up.*
 
 - **Meter:** a row per player with the class icon of the game and one colour per class, with DPS, total, share and
-  deaths. Your own row has a gold edge and a bold name. Tabs for damage, buffs, healing and damage taken. A click on
+  deaths. After each name the player's combat power (CP, e.g. 227.5k), as soon as the game has sent it: for other
+  players when they come into view, for you at the login or zone change (switch it off in the menu: **Combat power (CP)
+  after the names**). Your own row has a gold edge and a bold name. Tabs for damage, buffs, healing and damage taken. A click on
   the fight title picks the fight: the current one, all fights together, or an earlier one (finished boss fights are
   marked ✔ killed or ✖ with the HP left).
 - **Boss bar:** the boss HP in % and as numbers, and **"kill in ≈ 2:02"**: the HP left divided by the party's damage on

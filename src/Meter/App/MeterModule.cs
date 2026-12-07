@@ -371,6 +371,12 @@ internal sealed class MeterModule : IKitModule
                 _settings.Save();
                 Meter.ApplySettings();
             }, _settings.BossBar));
+            items.Add(Item("Combat power (CP) after the names", () =>
+            {
+                _settings.ShowPower = !_settings.ShowPower;
+                _settings.Save();
+                Meter.Refresh(force: true);
+            }, _settings.ShowPower));
             items.Add(Item(L.T("Streamer mode (no player names)", "Streamer-Modus (keine Spielernamen)"), () =>
             {
                 _settings.Streamer = !_settings.Streamer;

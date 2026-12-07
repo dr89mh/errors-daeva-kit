@@ -431,10 +431,22 @@ internal sealed class MeterForm : Form
             var nameRect = new Rectangle(tx, r.Y, Math.Max(10, r.Right - numbersW - tx), r.Height);
             var nameFont = row.IsSelf ? _fBold : _fText;
             Theme.StrShadow(g, row.Name, nameFont, nameRect, Theme.Text, Theme.Left);
+            var nameW = Math.Min(nameRect.Width, TextRenderer.MeasureText(row.Name, nameFont).Width);
+            if (row.Power > 0 && _settings.ShowPower)
+            {
+                // combat power: small and dim right after the name, if it fits
+                var cp = Fmt.Power(row.Power);
+                var cpW = TextRenderer.MeasureText(cp, _fSmall).Width;
+                if (nameW + cpW < nameRect.Width)
+                {
+                    Theme.StrShadow(g, cp, _fSmall, new Rectangle(nameRect.X + nameW, r.Y, cpW + K(2), r.Height),
+                        Theme.Alpha(Theme.Text, 150), Theme.Left);
+                    nameW += cpW;
+                }
+            }
             if (row.Deaths > 0)
             {
-                // deaths: a red mark right after the name
-                var nameW = Math.Min(nameRect.Width, TextRenderer.MeasureText(row.Name, nameFont).Width);
+                // deaths: a red mark after the name
                 var dead = "☠" + row.Deaths;
                 var deadW = TextRenderer.MeasureText(dead, _fSmall).Width;
                 if (nameW + deadW < nameRect.Width)

@@ -32,6 +32,8 @@ public sealed class Settings
     public bool SkillIcons { get; set; } = true;
     /// <summary>Boss bar under the meter title: HP left and the estimated time to kill.</summary>
     public bool BossBar { get; set; } = true;
+    /// <summary>Combat power (CP) after each player's name.</summary>
+    public bool ShowPower { get; set; } = true;
     /// <summary>Streamer mode: other players as class and number ("Cleric 2"), the user as "You".</summary>
     public bool Streamer { get; set; }
     /// <summary>Ping to the game server in the meter title.</summary>

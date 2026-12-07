@@ -16,6 +16,8 @@ public sealed record SelfEvent(long TimeMs, uint Entity) : GameEvent(TimeMs);
 
 /// <summary><c>33 36</c> / <c>45 36</c>: a player's name (and faction when the record says so).</summary>
 public sealed record PlayerEvent(long TimeMs, uint Entity, string Name, PlayerFaction Faction) : GameEvent(TimeMs);
+/// <summary>Combat power of a player; entity 0 = the user (frame <c>56 36</c>).</summary>
+public sealed record PowerEvent(long TimeMs, uint Entity, long Power) : GameEvent(TimeMs);
 
 /// <summary><c>41 36</c>: an NPC, summon or effect appeared. <see cref="Owner"/> / <see cref="OwnerName"/>: the player
 /// behind a summon when the record names one.</summary>
@@ -89,7 +91,7 @@ public sealed record PongEvent(long TimeMs, long Echoed) : GameEvent(TimeMs);
 public enum Frame : byte
 {
     None, Zone, UserState, SelfInfo, PlayerInfo, Spawn, Cast, Hit, Dot, RemainHp, Kill, Buffs, Buff, BuffEnd,
-    PartyHp, ForceHp, Pong,
+    PartyHp, ForceHp, Pong, CombatPower,
 }
 
 /// <summary>Opcode of every frame (wire bytes "04 38" = 0x0438). Built in from <c>opcodes.json</c>; a newer table
@@ -245,7 +247,12 @@ public static class CombatDecoder
                     {
                         if (self) output.Add(new SelfEvent(t, who.EntityId));
                         output.Add(new PlayerEvent(t, who.EntityId, who.Name, who.Faction));
+                        var power = self ? PowerMessages.OfSelf(b) : PowerMessages.OfPlayer(b);
+                        if (power > 0) output.Add(new PowerEvent(t, who.EntityId, power));
                     }
+                    break;
+                case Frame.CombatPower:
+                    if (PowerMessages.OfPowerFrame(b) is > 0 and var own) output.Add(new PowerEvent(t, 0, own));
                     break;
             }
         }

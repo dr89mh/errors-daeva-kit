@@ -63,7 +63,11 @@ public interface IDetailRow
     double Share { get; }
 }
 
-public sealed record RowView(uint Entity, string Name, int Class, bool IsSelf, long Value, double PerSec, double Share, int Deaths);
+public sealed record RowView(uint Entity, string Name, int Class, bool IsSelf, long Value, double PerSec, double Share, int Deaths)
+{
+    /// <summary>Combat power, 0 = unknown.</summary>
+    public long Power { get; init; }
+}
 
 public sealed record FightView(FightInfo Info, Mode Mode, IReadOnlyList<RowView> Rows, long Total, double PerSec);
 
@@ -86,6 +90,8 @@ public sealed record DetailView(FightInfo Fight, Mode Mode, uint Entity, string 
     /// <summary>Rotation tab: every cast, and the skills by casts.</summary>
     public IReadOnlyList<CastMark> Casts { get; init; } = [];
     public IReadOnlyList<CastRow> CastRows { get; init; } = [];
+    /// <summary>Combat power, 0 = unknown.</summary>
+    public long Power { get; init; }
     /// <summary>Death tab: the player's deaths, and their lines for the table.</summary>
     public IReadOnlyList<DeathView> DeathList { get; init; } = [];
     public IReadOnlyList<RecapRow> RecapRows { get; init; } = [];
@@ -264,6 +270,9 @@ public sealed class MeterEngine(GameData data)
                     break;
                 case PlayerEvent p:
                     _e.Named(p.Entity, p.Name, p.Faction);
+                    break;
+                case PowerEvent pw:
+                    _e.SetPower(pw.Entity, pw.Power);
                     break;
                 case SpawnEvent s:
                     _e.Spawned(s);
@@ -949,6 +958,7 @@ public sealed class MeterEngine(GameData data)
                 view.Total, c.Support, c.Buffed)
             {
                 DeathMarks = f.DeathLog.Where(d => d.Entity == c.Entity).Select(d => d.FightMs).ToList(),
+                Power = _e.Power(c.Entity),
             };
             return shown switch
             {
@@ -1050,7 +1060,7 @@ public sealed class MeterEngine(GameData data)
         var series = mode == Mode.Buffs ? c.SupportPerSecond : c.PerSecond[0];
         return new DetailView(info, mode, c.Entity, name, ClassOf(c), c.IsSelf, total, total / seconds, share, c.Damage, c.Healing,
             c.Taken, c.Deaths, Row(new SkillStats(0, false), "", 0, seconds), [], SeriesOf(series, info), view.Rows, rows, party,
-            c.Support, c.Buffed);
+            c.Support, c.Buffed) { Power = _e.Power(c.Entity) };
     }
 
     private sealed class EffectAcc(uint buff, EffectKind kind, string? from)
@@ -1181,7 +1191,8 @@ public sealed class MeterEngine(GameData data)
                 others++;
                 continue;
             }
-            rows.Add(new RowView(c.Entity, NameOf(c), ClassOf(c), c.IsSelf, c.Value(mode), c.Value(mode) / seconds, share, c.Deaths));
+            rows.Add(new RowView(c.Entity, NameOf(c), ClassOf(c), c.IsSelf, c.Value(mode), c.Value(mode) / seconds, share, c.Deaths)
+                { Power = _e.Power(c.Entity) });
         }
         rows.Sort((a, b) => b.Value != a.Value ? b.Value.CompareTo(a.Value) : string.Compare(a.Name, b.Name, StringComparison.CurrentCulture));
         if (others > 0)

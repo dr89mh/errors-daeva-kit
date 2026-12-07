@@ -54,6 +54,9 @@ public static class Fmt
 
     public static string Full(long v) => v.ToString("#,0", L.Culture);
 
+    /// <summary>Combat power as the game's sites show it: 227.5k.</summary>
+    public static string Power(long v) => (v / 1000.0).ToString("0.0", L.Culture) + "k";
+
     /// <summary>"1 pull" / "3 pulls".</summary>
     public static string Pulls(int n) => n == 1 ? L.T("1 pull", "1 Pull") : L.T($"{n} pulls", $"{n} Pulls");
 

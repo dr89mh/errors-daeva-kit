@@ -464,6 +464,7 @@ internal sealed class DetailForm : Form
         if (v is not null)
         {
             var parts = new List<string> { ClassInfo.Name(v.Class) };
+            if (v.Power > 0) parts.Add("CP " + Fmt.Power(v.Power));
             parts.Add(v.Fight.Title);
             if (v.Fight.Zone.Length > 0) parts.Add(v.Fight.Zone);
             parts.Add(Fmt.Duration(v.Fight.DurationMs) + (v.Fight.Active ? L.T(" (running)", " (läuft)") : ""));
