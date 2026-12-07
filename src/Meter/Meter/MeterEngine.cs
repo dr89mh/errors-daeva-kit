@@ -235,6 +235,9 @@ public sealed class MeterEngine(GameData data)
 
     public bool SelfKnown { get { lock (_gate) return _e.Self != 0; } }
 
+    /// <summary>The entity table, for diagnosis commands only (not thread-safe).</summary>
+    internal Entities EntityTable => _e;
+
     public bool InFight { get { lock (_gate) return _cur is { Active: true }; } }
 
     public void OnEvent(GameEvent ev)
@@ -361,7 +364,7 @@ public sealed class MeterEngine(GameData data)
     private void Hit(HitEvent h)
     {
         _hit = h;
-        var src = _e.Source(h.Actor, h.Skill, h.TimeMs, UniqueOfClass);
+        var src = _e.Source(h.Actor, h.Skill, h.TimeMs, UniqueOfClass, selfTargeted: h.Actor == h.Target);
         if (h.Actor == h.Target)
         {
             // self-casts: only heals count

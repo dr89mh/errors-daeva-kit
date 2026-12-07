@@ -125,7 +125,7 @@ public sealed class Entities
         if (cls is 0 or ClassInfo.Spirit || _npcs.ContainsKey(c.Actor) || _summons.Contains(c.Actor)) return;
         var family = Skills.Family(c.Skill);
         if (stale && Name(c.Actor) is null && EffectOf(family, c.Actor, c.TimeMs)) return;
-        PlayerOf(c.Actor).Class = cls;
+        SetClass(c.Actor, cls, c.Skill, "cast", selfTargeted: c.Target == c.Actor || c.Target == 0);
         _lastCast[family] = (c.Actor, c.TimeMs);
     }
 
@@ -194,7 +194,7 @@ public sealed class Entities
 
     /// <summary>The player behind an action: summons resolve to their owner (followed a few steps, a summon can have a
     /// summon as owner), otherwise a player skill makes the actor a player. Null: not a player.</summary>
-    public uint? Source(uint actor, uint skill, long ms, Func<int, uint?> uniqueOfClass)
+    public uint? Source(uint actor, uint skill, long ms, Func<int, uint?> uniqueOfClass, bool selfTargeted = false)
     {
         var stale = Touch(actor, ms);
         if (_summons.Contains(actor))
@@ -214,8 +214,7 @@ public sealed class Entities
             // theostone / pet skill: only for an actor already known as a player
             return _players.ContainsKey(actor) ? actor : null;
         }
-        var p = PlayerOf(actor);
-        p.Class = cls;
+        SetClass(actor, cls, skill, "hit", selfTargeted);
         return actor;
     }
 
@@ -247,6 +246,22 @@ public sealed class Entities
             return guess;
         }
         return null;
+    }
+
+    /// <summary>For diagnosis (<c>classprobe</c>): entity, old class, new class, skill and the event that set it.</summary>
+    public Action<uint, int, int, uint, string>? ClassChanged;
+
+    /// <summary>
+    /// Group buffs of other classes (a Chanter's Sprint Mantra, a Templar's Nezekan's Shield) arrive as if every member
+    /// had cast them on themselves. So a skill aimed at the player itself only sets a class that is still unknown; only a
+    /// skill aimed at someone else (an attack, a heal on another player) may change it.
+    /// </summary>
+    private void SetClass(uint entity, int cls, uint skill, string via, bool selfTargeted)
+    {
+        var p = PlayerOf(entity);
+        if (p.Class == cls || (selfTargeted && p.Class != 0)) return;
+        if (p.Class != 0) ClassChanged?.Invoke(entity, p.Class, cls, skill, via + (selfTargeted ? " (self)" : ""));
+        p.Class = cls;
     }
 
     private Player PlayerOf(uint entity)
