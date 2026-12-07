@@ -44,7 +44,10 @@ the skill icons from NCSOFT's official game data server (can be switched off).
   real time; it gets better the steadier the fight. Once you have killed the boss, the bar also shows your best kill
   time ("PB"). Menu → *Boss bar (HP and time to kill)* switches it off (the HP is then in the header).
 - **Fights are found by themselves.** Every boss gets its own fight. A fight ends when all enemies are dead or nothing
-  hits for a few seconds.
+  hits for a few seconds (a boss fight: 25 s, so phases without damage stay one fight).
+- **Switched on later:** the game sends the zone, a boss (and every monster) and the players only once, when you enter
+  or they come into view. The kit keeps them while the meter is off, so a meter switched on in a dungeon, even in the
+  middle of a boss fight, knows the boss and you and does not cut the fight into pieces.
 - **Buffs:** the second tab ranks the players by the party damage dealt while their party buffs were up (in % of the
   party's damage). In the details, *Buffs* lists every buff and debuff a player gave, with kind (party, debuff),
   targets, uptime, how often it was applied and the party damage dealt while it was up; *Buffs received* lists what
@@ -169,9 +172,11 @@ changed ids) wins over both.
 DaevaKit replay <file.pcapng> --only meter [--speed 4]
                                        play a recording in the meter
 DaevaKit meter report <file.pcapng …> [--skills] [--buffs] [--ttk] [--deaths] [--min 20] [--diag]
+                      [--from seconds [--cold]]
                                        every fight as text, boss damage against boss HP;
                                        --buffs buffs and debuffs, --ttk time to kill against the kill,
-                                       --deaths the last seconds before every death
+                                       --deaths the last seconds before every death, --from a meter switched
+                                       on that late (with what the kit keeps; --cold without)
 DaevaKit meter analysis <file.pcapng …> [--boss name] [--markdown] [--html file] [--images folder]
                         [--pulls] [--anonymous]
                                        raid analysis: strengths and weaknesses of every member

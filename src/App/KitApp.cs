@@ -143,7 +143,7 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         _session.Tap = (GameFlow flow, in FrameMeta meta, ReadOnlySpan<byte> body) =>
         {
             var kind = Op.KindOf(meta.Opcode);
-            if (kind is Frame.SelfInfo or Frame.CombatPower or Frame.PlayerInfo) Keep(kind, meta.Opcode, body, flow.TimeMs);
+            if (CatchUpBuffer.Wants(kind)) _catchUp.OnFrame(kind, meta.Opcode, body, flow.TimeMs);
             if (kind is Frame.SelfInfo or Frame.CombatPower)
             {
                 OnCharacter(kind, body);
@@ -391,50 +391,9 @@ internal sealed class KitApp : ApplicationContext, IKitHost
 
     // ----- frames for modules switched on later (names and CP come only at a zone change) ------------------------------
 
-    private readonly object _keptGate = new();
-    private readonly Dictionary<uint, KitFrame> _keptPlayers = new();
-    private KitFrame? _keptSelf, _keptPower;
-    private const int MaxKeptPlayers = 1500;
+    private readonly CatchUpBuffer _catchUp = new();
 
-    private void Keep(Frame kind, ushort opcode, ReadOnlySpan<byte> body, long timeMs)
-    {
-        uint entity = 0;
-        if (kind == Frame.PlayerInfo)
-        {
-            if (!PlayerMessages.TryParseIdentity(body, isSelf: false, out var who)) return;
-            entity = who.EntityId;
-        }
-        var frame = new KitFrame(opcode, body.ToArray(), timeMs);
-        lock (_keptGate)
-        {
-            switch (kind)
-            {
-                case Frame.SelfInfo:
-                    _keptSelf = frame;
-                    break;
-                case Frame.CombatPower:
-                    _keptPower = frame;
-                    break;
-                default:
-                    _keptPlayers[entity] = frame; // the newest info of an id (an id can go to another character)
-                    if (_keptPlayers.Count > MaxKeptPlayers)
-                        foreach (var old in _keptPlayers.OrderBy(kv => kv.Value.TimeMs).Take(_keptPlayers.Count - MaxKeptPlayers).ToList())
-                            _keptPlayers.Remove(old.Key);
-                    break;
-            }
-        }
-    }
-
-    public IReadOnlyList<KitFrame> CatchUp()
-    {
-        lock (_keptGate)
-        {
-            var all = _keptPlayers.Values.ToList();
-            if (_keptSelf is { } self) all.Add(self);
-            if (_keptPower is { } power) all.Add(power);
-            return all.OrderBy(f => f.TimeMs).ToList();
-        }
-    }
+    public IReadOnlyList<KitFrame> CatchUp() => _catchUp.Frames();
 
     /// <summary>The game's counters (entries, tickets, Odyle energy) of the character logged in.</summary>
     private readonly CounterTracker _counters = new();

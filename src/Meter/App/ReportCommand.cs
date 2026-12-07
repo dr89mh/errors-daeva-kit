@@ -1,4 +1,7 @@
 using CubeRadar.Core.Capture;
+using CubeRadar.Core.Dump;
+using CubeRadar.Core.Protocol;
+using DpsMeter.Protocol;
 using DpsMeter.Meter;
 
 namespace DpsMeter.App;
@@ -17,6 +20,8 @@ public static class ReportCommand
         var deaths = false;
         var minSeconds = 20;
         var test = 0;
+        var from = 0;
+        var cold = false;
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--skills") skills = true;
@@ -26,6 +31,9 @@ public static class ReportCommand
             else if (args[i] is "--deaths" or "--tode") deaths = true;
             else if (args[i] == "--min" && i + 1 < args.Length && int.TryParse(args[++i], out var m)) minSeconds = m;
             else if (args[i] == "--test" && i + 1 < args.Length && int.TryParse(args[++i], out var t)) test = t; // DPS test from the first own hit
+            // a meter switched on later: the packets of the first seconds are skipped
+            else if (args[i] == "--from" && i + 1 < args.Length && int.TryParse(args[++i], out var f)) from = f;
+            else if (args[i] == "--cold") cold = true; // with --from: without what the kit keeps for a late meter
             else files.Add(args[i]);
         }
         if (files.Count == 0)
@@ -49,9 +57,29 @@ public static class ReportCommand
                 var started = DateTime.Now;
                 // --ttk: every 10 s of a boss fight the predicted time to kill, checked against the real kill afterwards
                 var samples = new List<(int Fight, long Ms, double Hp, double? Eta)>();
-                long next = 0;
+                long next = 0, first = 0;
+                // --from: the kit's look at the skipped packets, replayed when the meter "starts"
+                var keep = new CatchUpBuffer();
+                var kit = new DumpSession(OpcodeBook.Empty, new DumpOptions { WriteHeartbeats = false }, jsonlPath: null)
+                {
+                    Tap = (GameFlow flow, in FrameMeta meta, ReadOnlySpan<byte> body) =>
+                        keep.OnFrame(Op.KindOf(meta.Opcode), meta.Opcode, body, flow.TimeMs),
+                };
+                var caughtUp = from == 0;
                 CaptureFileSource.ReadAll(file, raw =>
                 {
+                    var at = (long)raw.Timeval.Seconds * 1000 + (long)raw.Timeval.MicroSeconds / 1000;
+                    if (first == 0) first = at;
+                    if (at - first < from * 1000L)
+                    {
+                        kit.OnPacket(raw, "replay");
+                        return;
+                    }
+                    if (!caughtUp)
+                    {
+                        caughtUp = true;
+                        if (!cold) CatchUpBuffer.Replay(keep.Frames(), engine.OnEvent);
+                    }
                     pipe.OnPacket(raw, "replay");
                     if (!ttk) return;
                     var ms = (long)raw.Timeval.Seconds * 1000 + (long)raw.Timeval.MicroSeconds / 1000;

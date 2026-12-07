@@ -10,7 +10,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>DaevaKit</AssemblyName>
     <RootNamespace>DaevaKit</RootNamespace>
-    <Version>1.0.7</Version>
+    <Version>1.0.8</Version>
     <Product>Errors Daeva Kit</Product>
     <AssemblyTitle>Errors Daeva Kit for Aion 2</AssemblyTitle>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
