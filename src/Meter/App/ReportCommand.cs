@@ -114,8 +114,8 @@ public static class ReportCommand
             foreach (var en in f.Enemies.Values.Where(e => e.Boss).OrderByDescending(e => e.Damage))
             {
                 var lost = en.MaxHp > 0 && en.Hp >= 0 ? en.MaxHp - en.Hp : 0;
-                // a wipe resets the boss to full HP: no check then
-                var check = lost > en.MaxHp / 50 ? $"  {L.T("check", "Abgleich")} {en.Damage / (double)lost:P1} " +
+                // a wipe keeps the HP the pull got to (the game resets it to full, the meter does not take that)
+                var check = lost > en.MaxHp / 50 && en.Damage > 0 ? $"  {L.T("check", "Abgleich")} {en.Damage / (double)lost:P1} " +
                                        L.T("of the HP lost", "der verlorenen HP") : "";
                 w.WriteLine($"   Boss {en.Name} ({en.Code}): HP {Fmt.Full(en.MaxHp)}, " + L.T("left", "übrig") +
                             $" {Fmt.Full(Math.Max(0, en.Hp))}{(en.Dead ? " †" : "")}, " +

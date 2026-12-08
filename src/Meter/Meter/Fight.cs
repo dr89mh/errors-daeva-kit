@@ -269,6 +269,12 @@ public sealed class Fight(int id, long startMs, uint zone)
     public uint Zone { get; } = zone;
     public long LastMs = startMs;
     public long LastKillMs;
+    /// <summary>The main boss went back to full HP after deaths (a wipe): the fight is over unless the boss still dies
+    /// (0 = no reset). The clock stops at the last hit; the next hit starts the next pull.</summary>
+    public long ResetMs;
+    /// <summary>Started less than a minute after a wipe: without a real pull (a player still alive hitting the boss once
+    /// more) it is dropped when it ends.</summary>
+    public bool AfterWipe;
     public bool Active = true;
     /// <summary>DPS test on a dummy: its fixed length in seconds (0 = a normal fight).</summary>
     public int TestSeconds;
@@ -295,7 +301,7 @@ public sealed class Fight(int id, long startMs, uint zone)
 
     public long DurationMs(long now)
     {
-        var ms = Math.Max(1000, (Active ? Math.Max(now, LastMs) : LastMs) - StartMs);
+        var ms = Math.Max(1000, (Active && ResetMs == 0 ? Math.Max(now, LastMs) : LastMs) - StartMs);
         return TestSeconds > 0 ? Math.Min(ms, TestSeconds * 1000L) : ms;
     }
 

@@ -22,9 +22,11 @@
     <Compile Include="..\..\src\Kit\GameCounters.cs" Link="Kit\GameCounters.cs" />
     <Compile Include="..\..\src\Kit\KitShare.cs" Link="Kit\KitShare.cs" />
     <Compile Include="..\..\src\App\SharedCommand.cs" Link="App\SharedCommand.cs" />
-    <!-- The meter's buff spans and uptime (no Windows dependency). -->
-    <Compile Include="..\..\src\Meter\Meter\Buffs.cs" Link="Meter\Buffs.cs" />
-    <Compile Include="..\..\src\Meter\Meter\DetailRow.cs" Link="Meter\DetailRow.cs" />
+    <!-- The meter's engine (fights, buff spans, uptime) and its decoder: no Windows dependency. -->
+    <Compile Include="..\..\src\Meter\Meter\*.cs" Link="Meter\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\Meter\Protocol\CombatDecoder.cs" Link="Meter\Protocol\CombatDecoder.cs" />
+    <Compile Include="..\..\src\Meter\Protocol\PowerMessages.cs" Link="Meter\Protocol\PowerMessages.cs" />
+    <EmbeddedResource Include="..\..\src\Meter\data\*.json" LogicalName="data/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

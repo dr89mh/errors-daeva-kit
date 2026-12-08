@@ -64,6 +64,10 @@ the skill icons from NCSOFT's official game data server (can be switched off).
   into `src/Meter/Meter/EnrageTimers.cs`.
 - **Fights are found by themselves.** Every boss gets its own fight. A fight ends when all enemies are dead or nothing
   hits for a few seconds (a boss fight: 25 s, so phases without damage stay one fight).
+- **Wipes end the fight at once.** When the party dies and the boss goes back to full HP, the clock stops at the last
+  hit and the boss bar keeps the HP the pull got to. The next pull is a fight of its own, however quickly the party is
+  back. Damage over time ticking after the reset, heals while the party gets back up and a straggler hitting the boss
+  once more do not count. A boss that dies right after it went back to full HP (a scripted ending) is still a kill.
 - **Always counting:** the meter reads the game the whole time the kit runs, also while it is switched off. Switched on
   in the middle of a boss fight it has the whole fight from the pull, and every fight before since the kit started
   (with the raid analysis); boss kills and personal bests go into the history either way. Switching it off only closes

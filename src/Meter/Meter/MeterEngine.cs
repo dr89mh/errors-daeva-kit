@@ -201,6 +201,32 @@ public sealed class MeterEngine(GameData data)
     /// <summary>After the last enemy (or boss) died the fight ends this much later unless the next pull comes first.</summary>
     public long KillGraceMs { get; set; } = 3_000;
 
+    /// <summary>A wipe: the main boss goes back to full HP right after the party died (seen in every wipe of the raid
+    /// captures, the last death 0..20 s before). Without a death within this time it is a scripted boss (a quest boss
+    /// went from 0.3 % to full and died 8 s later), not a wipe.</summary>
+    public const long ResetDeathMs = 120_000;
+
+    /// <summary>After a boss reset the fight ends this much later unless the boss still dies (the clock stops at once).</summary>
+    public long ResetGraceMs { get; set; } = 15_000;
+
+    /// <summary>A hit this soon after a boss reset means the fight goes on (a boss that refills its HP in a phase); a
+    /// later one is the next pull and starts a new fight (in the raid captures the next pull came 30 s or more after
+    /// the reset: respawn and the way back).</summary>
+    public const long ResetHitMs = 8_000;
+
+    /// <summary>Hits this soon after a boss reset were cast before it: they still count for the wiped pull (seen 50..150 ms
+    /// after the reset).</summary>
+    public const long InFlightMs = 1_000;
+
+    /// <summary>For this long after a wipe the monsters' hits start no fight (only the players' damage does).</summary>
+    public const long AfterWipeMs = 60_000;
+
+    /// <summary>The last boss reset (0: none since the zone was entered).</summary>
+    private long _resetMs;
+
+    /// <summary>Diagnosis (wipeprobe): the reset decisions.</summary>
+    internal Action<long, string>? ResetTrace;
+
     /// <summary>Fights without a boss that are kept; boss fights: <see cref="MaxBossFights"/>.</summary>
     public int MaxFights { get; set; } = 60;
 
@@ -278,6 +304,7 @@ public sealed class MeterEngine(GameData data)
                     _lastHp.Clear();
                     _preCasts.Clear();
                     _party.Clear();
+                    _resetMs = 0;
                     if (GameData.IsInstance(z.Zone)) _run = new Run(z.Zone, z.TimeMs);
                     break;
                 case SelfEvent s:
@@ -307,7 +334,12 @@ public sealed class MeterEngine(GameData data)
                         var max = Math.Max(h.MaxHp, h.Hp);
                         if (max > _maxHp.GetValueOrDefault(h.Entity)) _maxHp[h.Entity] = max;
                     }
-                    if (_cur is not null && _cur.Enemies.TryGetValue(h.Entity, out var en)) en.Hp = h.Hp;
+                    if (_cur is not null && _cur.Enemies.TryGetValue(h.Entity, out var en))
+                    {
+                        if (IsReset(_cur, en, h)) BossReset(_cur, en, h.TimeMs);
+                        // a wiped boss keeps the HP it had (the meter shows how far the pull got)
+                        else if (_cur.ResetMs == 0) en.Hp = h.Hp;
+                    }
                     break;
                 case KillEvent k:
                     Kill(k);
@@ -507,6 +539,17 @@ public sealed class MeterEngine(GameData data)
             Count("ignored: not the user, dps test", h.Amount);
             return;
         }
+        switch (AfterReset(running, h))
+        {
+            case ResetStep.Ignore:
+                Count("ignored: tick after a boss reset", h.Amount);
+                return;
+            case ResetStep.NextPull:
+                ResetTrace?.Invoke(h.TimeMs, $"next pull: hit {h.TimeMs - running!.ResetMs} ms after the reset by {_e.Name(src)}");
+                End();
+                running = null;
+                break;
+        }
         if (_testArmed > 0 && src == _e.Self && _e.Self != 0)
         {
             // the first hit of a DPS test: a fight of its own
@@ -556,6 +599,10 @@ public sealed class MeterEngine(GameData data)
     {
         var running = _cur is { Active: true } ? _cur : null;
         if (!Counts(victim) && running?.Players.ContainsKey(victim) != true) return;
+        // after a wipe the monsters finish off the last ones (a boss killed a straggler 17 s after its reset): that is
+        // not the next pull, only the players' damage starts it
+        if (_resetMs > 0 && h.TimeMs >= _resetMs && h.TimeMs - _resetMs < AfterWipeMs && running is null or { ResetMs: > 0 })
+            return;
         // in the open world a party member being hit somewhere else does not start a fight of the user
         if (running is null && victim != _e.Self && !Instance) return;
         if (_dead.ContainsKey(h.Actor) && running?.Enemies.ContainsKey(h.Actor) != true) return;
@@ -578,6 +625,11 @@ public sealed class MeterEngine(GameData data)
         {
             Count("ignored: heal outside a fight", h.Amount);
             return; // heals never start a fight
+        }
+        if (f.ResetMs > 0 && h.TimeMs >= f.ResetMs)
+        {
+            Count("ignored: heal after a boss reset", h.Amount);
+            return; // the party getting back up after a wipe
         }
         Count("counted: heal", h.Amount);
         if (!Counts(healer) && !f.Players.ContainsKey(healer)) return;
@@ -868,7 +920,10 @@ public sealed class MeterEngine(GameData data)
 
     private Fight Start(long t)
     {
-        var f = new Fight(_nextId++, t, _e.Zone);
+        var f = new Fight(_nextId++, t, _e.Zone)
+        {
+            AfterWipe = _resetMs > 0 && t >= _resetMs && t - _resetMs < AfterWipeMs,
+        };
         _cur = f;
         _fights.Add(f);
         // the opener was cast before the first hit
@@ -903,6 +958,13 @@ public sealed class MeterEngine(GameData data)
             if (_e.Class(c.Entity) is > 0 and var cls) c.Class = cls;
         }
         _cur = null;
+        if (Straggler(f))
+        {
+            Count("dropped: boss hit by a straggler after a wipe", f.Players.Values.Sum(c => c.Damage));
+            _fights.Remove(f);
+            if (f.Id == _nextId - 1) _nextId--;
+            return;
+        }
         RunFight(f);
         if (FightEnded is not null && Summary(f) is { } summary) FightEnded.Invoke(summary);
     }
@@ -933,7 +995,57 @@ public sealed class MeterEngine(GameData data)
         var bosses = f.Enemies.Values.Where(e => e.Boss).ToList();
         var done = bosses.Count > 0 ? bosses.All(e => e.Dead) : f.Enemies.Count > 0 && f.Enemies.Values.All(e => e.Dead);
         if (done && now - Math.Max(f.LastKillMs, f.LastMs) >= KillGraceMs) End();
+        else if (!done && f.ResetMs > 0 && now - f.ResetMs >= ResetGraceMs) End();
         else if (now - f.LastMs > (bosses.Count > 0 ? BossQuietMs : QuietMs)) End();
+    }
+
+    /// <summary>The main boss of the running fight went back to full HP shortly after a counted player died: a wipe.</summary>
+    private bool IsReset(Fight f, Enemy en, HpEvent h)
+    {
+        if (!f.Active || f.TestSeconds > 0 || f.ResetMs > 0 || !en.Boss || en.Dead || en.MaxHp <= 0) return false;
+        var before = en.Hp >= 0 ? en.Hp : en.MaxHp - en.Damage;
+        if (h.Hp < en.MaxHp - en.MaxHp / 1000 || before > en.MaxHp - en.MaxHp / 100) return false; // full again, from < 99 %
+        if (f.DeathLog.Count == 0 || h.TimeMs - f.DeathLog[^1].TimeMs > ResetDeathMs) return false;
+        return MainBoss(f) == en;
+    }
+
+    private void BossReset(Fight f, Enemy boss, long t)
+    {
+        Count("boss reset (wipe)", 1);
+        ResetTrace?.Invoke(t, "reset");
+        f.ResetMs = _resetMs = t;
+        _resetBoss = boss;
+    }
+
+    /// <summary>The boss of the pending reset (its HP stays where the pull got to).</summary>
+    private Enemy? _resetBoss;
+
+    /// <summary>A boss fight right after a wipe that never was a pull: no kill and less than 1 % of the boss's HP.</summary>
+    private static bool Straggler(Fight f)
+    {
+        if (!f.AfterWipe || f.TestSeconds > 0) return false;
+        var bosses = f.Enemies.Values.Where(e => e.Boss).ToList();
+        return bosses.Count > 0 && bosses.All(e => !e.Dead && e.MaxHp > 0 && e.Damage < e.MaxHp / 100);
+    }
+
+    private enum ResetStep { Normal, Ignore, NextPull }
+
+    /// <summary>A player's hit after a boss reset: ticks are left over from the wipe, a hit soon after it means the boss
+    /// only refilled its HP (the fight goes on), a later one is the next pull.</summary>
+    private ResetStep AfterReset(Fight? f, HitEvent h)
+    {
+        if (f is not { ResetMs: > 0 } || h.TimeMs < f.ResetMs) return ResetStep.Normal;
+        if (h.Periodic) return ResetStep.Ignore;
+        var after = h.TimeMs - f.ResetMs;
+        if (after < InFlightMs) return ResetStep.Normal; // cast before the reset, landed just after it: still the wiped pull
+        if (after >= ResetHitMs) return ResetStep.NextPull;
+        Count("boss refilled, no reset", 1);
+        ResetTrace?.Invoke(h.TimeMs, $"refilled: hit {after} ms after the reset, actor {h.Actor} {_e.Name(h.Actor)} " +
+                                     $"on {h.Target} skill {h.Skill} {data.SkillName(h.Skill)} amount {h.Amount} flags {h.Flags}");
+        f.ResetMs = _resetMs = 0;
+        // the boss is at full HP now: its next HP update at full is no new reset
+        if (_resetBoss is { } boss) boss.Hp = boss.MaxHp;
+        return ResetStep.Normal;
     }
 
     private Enemy EnemyOf(Fight f, uint entity, Entities.Npc? npc, bool pvp)
@@ -1447,7 +1559,7 @@ public sealed class MeterEngine(GameData data)
         var hp = boss.Dead ? 0 : boss.Hp >= 0 ? Math.Min(boss.Hp, boss.MaxHp) : Math.Max(0, boss.MaxHp - boss.Damage);
         double? eta = null;
         var rate = 0.0;
-        if (f.Active && !boss.Dead && hp > 0 && boss.FirstMs > 0)
+        if (f.Active && f.ResetMs == 0 && !boss.Dead && hp > 0 && boss.FirstMs > 0)
         {
             var since = KillWindowSeconds > 0 ? Math.Max(_now - KillWindowSeconds * 1000L, boss.FirstMs) : boss.FirstMs;
             var first = f.Second(since);

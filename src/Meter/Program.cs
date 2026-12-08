@@ -44,6 +44,9 @@ internal static class Program
             case "buffprobe":
                 Console();
                 return BuffProbeCommand.Run(args[1..], System.Console.Out);
+            case "wipeprobe":
+                Console();
+                return WipeProbeCommand.Run(args[1..], System.Console.Out);
             case "classprobe":
                 Console();
                 return ClassProbeCommand.Run(args[1..], System.Console.Out);
