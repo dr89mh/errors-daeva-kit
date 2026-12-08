@@ -28,7 +28,9 @@ the skill icons from NCSOFT's official game data server (can be switched off).
 *Player names in the images are made up.*
 
 - **Meter:** a row per player with the class icon of the game and one colour per class, with DPS, total, share and
-  deaths. In front of the numbers each player's combat power (CP, e.g. 227.5k) in a small box, as soon as the game
+  deaths. The class comes from the player's record in the game, so buffs and effects of other classes (a Gladiator's
+  Predation, a Chanter's Protection Circle) do not change the colour; a player whose record the meter missed gets the
+  class whose skills they use most. In front of the numbers each player's combat power (CP, e.g. 227.5k) in a small box, as soon as the game
   has sent it: for other players when they come into view, for you at the login or zone change. The kit keeps it even
   while the meter is off, so a meter switched on later has it too; names and CP are also kept for 6 hours across
   restarts (switch the box off in the menu: **Combat power (CP) after the names**). After each name the player's server

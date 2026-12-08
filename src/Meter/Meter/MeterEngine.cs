@@ -311,7 +311,7 @@ public sealed class MeterEngine(GameData data)
                     _e.SetSelf(s.Entity);
                     break;
                 case PlayerEvent p:
-                    _e.Named(p.Entity, p.Name, p.Faction, p.Server);
+                    _e.Named(p.Entity, p.Name, p.Faction, p.Server, ClassInfo.FromRecord(p.PcId, p.Faction));
                     break;
                 case PowerEvent pw:
                     _e.SetPower(pw.Entity, pw.Power);
@@ -686,8 +686,8 @@ public sealed class MeterEngine(GameData data)
                 var after = items.Where(x => x.Kind == Recent.Hp && x.T >= r.T && x.T - r.T <= 600).Select(x => x.Amount)
                     .DefaultIfEmpty(-1).First();
                 if (after < 0 && r.Kind == Recent.Heal) after = known;
-                var who = PlayerBehind(r.Actor);
-                rec.Lines.Add(new RecapLine((int)Math.Max(0, k.TimeMs - r.T), SourceName(r.Actor), r.Skill, r.Amount,
+                var who = PlayerBehind(r.Actor, r.Skill);
+                rec.Lines.Add(new RecapLine((int)Math.Max(0, k.TimeMs - r.T), SourceName(r.Actor, r.Skill), r.Skill, r.Amount,
                     r.Kind == Recent.Heal, r.Flags, after) { Player = who, PlayerClass = who != 0 ? _e.Class(who) : 0 });
             }
             if (rec.Lines.Count > 40) rec.Lines.RemoveRange(0, rec.Lines.Count - 40);
@@ -696,8 +696,8 @@ public sealed class MeterEngine(GameData data)
             if (blow.Amount > 0)
             {
                 rec.Skill = blow.Skill;
-                rec.Source = SourceName(blow.Actor);
-                rec.SourcePlayer = PlayerBehind(blow.Actor);
+                rec.Source = SourceName(blow.Actor, blow.Skill);
+                rec.SourcePlayer = PlayerBehind(blow.Actor, blow.Skill);
                 rec.SourceClass = rec.SourcePlayer != 0 ? _e.Class(rec.SourcePlayer) : 0;
                 rec.KillingBlow = blow.Amount;
             }
@@ -711,7 +711,10 @@ public sealed class MeterEngine(GameData data)
         f.DeathLog.Add(rec);
     }
 
-    private uint PlayerBehind(uint actor) => actor == 0 ? 0 : _e.IsPlayer(actor) ? actor : _e.OwnerOf(actor) ?? 0;
+    /// <summary>The player behind an action: the player, or the owner of a summon using a player skill (a monster skill
+    /// comes from the enemy, even when its entity id was a player's effect before).</summary>
+    private uint PlayerBehind(uint actor, uint skill) =>
+        actor == 0 ? 0 : _e.IsPlayer(actor) ? actor : Skills.IsPlayerSkill(skill) ? _e.OwnerOf(actor) ?? 0 : 0;
 
     /// <summary>The name of a player behind an action of a death recap, as shown now: from the fight (streamer alias,
     /// the invented names of the preview images); a player who is not in the fight only by class.</summary>
@@ -723,13 +726,14 @@ public sealed class MeterEngine(GameData data)
     }
 
     /// <summary>Who an action came from: the NPC's name, a player's name, else its id.</summary>
-    private string SourceName(uint actor)
+    private string SourceName(uint actor, uint skill)
     {
         if (actor == 0) return "";
         if (_e.NpcOf(actor) is { } npc)
             return data.NpcName(npc.Code) is { } n0 && !n0.StartsWith('?') && n0 != "None" ? n0 : L.T("Enemy", "Gegner");
         if (_e.IsPlayer(actor)) return _e.Name(actor) is { } n ? Shown(n, _e.Class(actor), actor == _e.Self) : "#" + actor;
-        if (_e.OwnerOf(actor) is { } owner && _e.Name(owner) is { } on) return Shown(on, _e.Class(owner), owner == _e.Self);
+        if (Skills.IsPlayerSkill(skill) && _e.OwnerOf(actor) is { } owner && _e.Name(owner) is { } on)
+            return Shown(on, _e.Class(owner), owner == _e.Self);
         return L.T("Enemy", "Gegner");
     }
 
@@ -893,18 +897,23 @@ public sealed class MeterEngine(GameData data)
         _e.PlayerInfo(a) is { Faction: not PlayerFaction.Unknown } pa && _e.PlayerInfo(b) is { Faction: not PlayerFaction.Unknown } pb &&
         pa.Faction != pb.Faction;
 
-    /// <summary>The one player of a class in the running fight (for a summon whose owner link is missing).</summary>
+    /// <summary>The one player of a class in the running fight (for a summon whose owner link is missing). Players with a
+    /// name come first: one without could be a monster part taken for a player.</summary>
     private uint? UniqueOfClass(int cls)
     {
         if (_cur is not { Active: true } f) return _e.Self != 0 && _e.Class(_e.Self) == cls ? _e.Self : null;
-        uint? found = null;
+        uint? named = null, any = null;
+        int namedCount = 0, anyCount = 0;
         foreach (var c in f.Players.Values)
         {
             if (_e.Class(c.Entity) != cls) continue;
-            if (found is not null) return null;
-            found = c.Entity;
+            anyCount++;
+            any = c.Entity;
+            if (_e.Name(c.Entity) is null) continue;
+            namedCount++;
+            named = c.Entity;
         }
-        return found;
+        return namedCount == 1 ? named : namedCount == 0 && anyCount == 1 ? any : null;
     }
 
     /// <summary>A summon whose hits came before its spawn showed whose it is: its numbers go to its player.</summary>

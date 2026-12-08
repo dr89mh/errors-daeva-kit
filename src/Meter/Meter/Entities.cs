@@ -17,6 +17,17 @@ public sealed class Entities
         public long Power;
         /// <summary>The character's server (CubeRadar.Core.Protocol.Servers), 0 = unknown.</summary>
         public ushort Server;
+        /// <summary>The class comes from the player's record (<see cref="ClassInfo.FromRecord"/>): skills do not change it.</summary>
+        public bool ClassFromRecord;
+        /// <summary>Skills aimed at others, per class: without a record the class is the one used most.</summary>
+        internal readonly int[] Uses = new int[20];
+
+        internal void ForgetClass()
+        {
+            Class = 0;
+            ClassFromRecord = false;
+            Array.Clear(Uses);
+        }
     }
 
     public sealed class Npc
@@ -102,14 +113,27 @@ public sealed class Entities
     public ushort Server(uint entity) =>
         !_players.TryGetValue(entity, out var p) ? (ushort)0 : p.Server > 0 ? p.Server : CacheOf(entity, p)?.Server ?? (ushort)0;
 
-    public void Named(uint entity, string name, PlayerFaction faction, ushort server = 0)
+    /// <param name="cls">The class from the player's record (<see cref="ClassInfo.FromRecord"/>), 0 = the record does
+    /// not tell.</param>
+    public void Named(uint entity, string name, PlayerFaction faction, ushort server = 0, int cls = 0)
     {
         if (name.Length == 0 || name.All(char.IsDigit)) return;
         var p = PlayerOf(entity);
-        if (p.Name is not null && p.Name != name) (p.Class, p.Power, p.Server) = (0, 0, 0); // id taken over by another character
+        if (p.Name is not null && p.Name != name)
+        {
+            // id taken over by another character
+            p.ForgetClass();
+            (p.Power, p.Server) = (0, 0);
+        }
         p.Name = name;
         if (faction != PlayerFaction.Unknown) p.Faction = faction;
         if (server != 0) p.Server = server;
+        if (cls > 0)
+        {
+            if (p.Class != 0 && p.Class != cls) ClassChanged?.Invoke(entity, p.Class, cls, 0, "record");
+            p.Class = cls;
+            p.ClassFromRecord = true;
+        }
         _byName[name] = entity;
         _npcs.Remove(entity);
         _summons.Remove(entity);
@@ -284,14 +308,19 @@ public sealed class Entities
     public Action<uint, int, int, uint, string>? ClassChanged;
 
     /// <summary>
-    /// Group buffs of other classes (a Chanter's Sprint Mantra, a Templar's Nezekan's Shield) arrive as if every member
-    /// had cast them on themselves. So a skill aimed at the player itself only sets a class that is still unknown; only a
-    /// skill aimed at someone else (an attack, a heal on another player) may change it.
+    /// The class of a player without a record. Effects of other classes arrive as the player's own: group buffs (a
+    /// Chanter's Sprint Mantra, a Templar's Nezekan's Shield) as cast on themselves, a Gladiator's Predation, a Templar's
+    /// Guarding Seal or a Chanter's Protection Circle even as aimed at others. So a skill aimed at the player itself only
+    /// sets a class that is still unknown, and a skill aimed at someone else changes it only once its class has been used
+    /// more often than the current one.
     /// </summary>
     private void SetClass(uint entity, int cls, uint skill, string via, bool selfTargeted)
     {
         var p = PlayerOf(entity);
-        if (p.Class == cls || (selfTargeted && p.Class != 0)) return;
+        if (p.ClassFromRecord || (uint)cls >= p.Uses.Length) return;
+        if (!selfTargeted) p.Uses[cls]++;
+        if (p.Class == cls) return;
+        if (p.Class != 0 && (selfTargeted || p.Uses[cls] <= p.Uses[p.Class])) return;
         if (p.Class != 0) ClassChanged?.Invoke(entity, p.Class, cls, skill, via + (selfTargeted ? " (self)" : ""));
         p.Class = cls;
     }
