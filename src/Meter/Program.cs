@@ -79,7 +79,7 @@ internal static class Program
                                 [--pulls] [--anonymous] raid analysis: strengths and weaknesses of every member
               DaevaKit meter preview <file.pcapng> [--fight N] [--player name] [--buffer name] [--at seconds]
                                            [--out folder] [--anonymous]   meter and details as PNG images
-            Hotkeys: Ctrl+Alt+D show/hide, Ctrl+Alt+N new fight, Ctrl+Alt+L lock (clicks go to the game)
+            Hotkeys: Ctrl+Alt+D show/hide, Ctrl+Alt+N new fight, Ctrl+Alt+L click-through (clicks go to the game)
             """);
         return 2;
     }

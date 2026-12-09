@@ -21,8 +21,11 @@ public sealed class Settings
     public double Scale { get; set; } = 1.0;
     /// <summary>"de" or "en"; empty = Windows display language.</summary>
     public string Language { get; set; } = "";
-    /// <summary>Clicks go through the meter to the game (unlock with Ctrl+Alt+L or the tray menu).</summary>
+    /// <summary>Fixed in place: the meter can't be moved or resized; its buttons, tabs and players still work.</summary>
     public bool Locked { get; set; }
+    /// <summary>Clicks go through the meter to the game, nothing on it can be clicked (Ctrl+Alt+L or the tray menu
+    /// switches it off).</summary>
+    public bool ClickThrough { get; set; }
     /// <summary>A fight without bosses ends after this many seconds without a hit.</summary>
     public int QuietSeconds { get; set; } = 8;
     /// <summary>"dps" per second or "total" amount as the main number of a row.</summary>

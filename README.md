@@ -87,7 +87,7 @@ The kit replaces `DpsMeter.exe`, `RaidAnsager.exe` and `Cube Radar.exe`.
 |---|---|---|
 | Ctrl+Alt+D | DPS meter | show / hide the meter |
 | Ctrl+Alt+N | DPS meter | new fight |
-| Ctrl+Alt+L | DPS meter | lock / unlock (locked, clicks go through to the game) |
+| Ctrl+Alt+L | DPS meter | click-through on / off (clicks go through the meter to the game) |
 | Ctrl+Alt+O | Raid announcer | move the overlay (drag it, then Ctrl+Alt+O again) |
 | Ctrl+Alt+M | Raid announcer | mute on/off |
 | Ctrl+Alt+T | Raid announcer | test callout |

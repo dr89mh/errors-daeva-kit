@@ -166,16 +166,17 @@ The meter's menu is in four places:
 |---|---|
 | Ctrl+Alt+D | show / hide the meter |
 | Ctrl+Alt+N | new fight |
-| Ctrl+Alt+L | lock / unlock (locked, clicks go through the meter to the game) |
+| Ctrl+Alt+L | click-through on / off (clicks go through the meter to the game, nothing on it can be clicked) |
 
 The keys work only while the module is on. If another program already uses one of them, the meter leaves that key out.
 
 Drag the header to move, drag the edges to resize, use the mouse wheel to scroll the rows. The buttons at the top
-right of the meter are: menu, new fight, lock (clicks go to the game), hide.
+right of the meter are: menu, new fight, lock, hide. Locked, the meter stays where it is (no moving or resizing), its
+tabs, players and buttons still work.
 
 In the menu: *Show meter* / *Hide meter*, *New fight*, *Clear all fights*, *Copy summary* (the top 12 rows of the tab
-as text), *Raid analysis (strengths and weaknesses) …*, *History and personal bests …*, *Lock (clicks go to the
-game)*, *Opacity* (100 % to 40 %), *Text size* (80 % to 150 %), *Fight ends after* (4 to 30 s without a hit, 8 s by
+as text), *Raid analysis (strengths and weaknesses) …*, *History and personal bests …*, *Lock in place (no moving
+or resizing)*, *Click-through (clicks go to the game)*, *Opacity* (100 % to 40 %), *Text size* (80 % to 150 %), *Fight ends after* (4 to 30 s without a hit, 8 s by
 default), *Boss bar (HP and time to kill)*, *Enrage bar (kill in time? Ludra: 10 min)*, *Time to kill from the DPS
 of*, *Boss fights: % of the boss's max HP (loot needs 5 %)*, *Current DPS (last 5 s, light blue)*, *Streamer mode (no
 player names)* and *Skill icons in the details*. The menu inside the meter also has *Errors Daeva Kit …* (opens the kit window) and *Switch the DPS meter

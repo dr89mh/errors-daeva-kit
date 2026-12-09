@@ -227,13 +227,14 @@ internal sealed class MeterModule : IKitModule, IKitCollector
             FillMenu(_menu.Items, forTray: false);
             Meter.MainMenu = _menu;
             Meter.RowClicked += (fight, row, mode) => _detail.ShowFor(fight, row.Entity, row.Name, mode, Meter);
+            Meter.LockClicked += ToggleLock;
             Meter.ResizeEnd += (_, _) => SaveSoon();
             _detail.ResizeEnd += (_, _) => SaveSoon();
 
             _hotkeys = new HotkeyWindow();
             _hotkeys.Register(1, 'D', ToggleMeter);
             _hotkeys.Register(2, 'N', NewFight);
-            _hotkeys.Register(3, 'L', ToggleLock);
+            _hotkeys.Register(3, 'L', ToggleClickThrough);
 
             _timer = new System.Windows.Forms.Timer { Interval = 250 };
             _timer.Tick += (_, _) => OnTick();
@@ -242,9 +243,7 @@ internal sealed class MeterModule : IKitModule, IKitCollector
             _settings.Hidden = false;
             Meter.Show();
             Meter.ApplyLock();
-            if (_settings.Locked)
-                _host.Notify(L.AppName, L.T("The meter is locked (clicks go to the game). Ctrl+Alt+L unlocks it.",
-                    "Der Meter ist fixiert (Klicks gehen ans Spiel). Strg+Alt+L löst ihn."));
+            if (_settings.ClickThrough) _host.Notify(L.AppName, ClickThroughNote);
         }
 
         /// <summary>Text for the empty meter while nothing has been counted yet; null once there is a fight.</summary>
@@ -374,11 +373,22 @@ internal sealed class MeterModule : IKitModule, IKitCollector
             Meter.Refresh(force: true);
         }
 
+        private const string ClickThroughNote = "Clicks go through the DPS meter to the game. Ctrl+Alt+L switches this off.";
+
+        /// <summary>Fixed in place: no moving or resizing, everything else on the meter still works.</summary>
         private void ToggleLock()
         {
             _settings.Locked = !_settings.Locked;
             Meter.ApplyLock();
             _settings.Save();
+        }
+
+        private void ToggleClickThrough()
+        {
+            _settings.ClickThrough = !_settings.ClickThrough;
+            Meter.ApplyLock();
+            _settings.Save();
+            if (_settings.ClickThrough) _host.Notify(L.AppName, ClickThroughNote, ToolTipIcon.None);
         }
 
         private void CopySummary()
@@ -502,7 +512,8 @@ internal sealed class MeterModule : IKitModule, IKitCollector
             items.Add(Item(L.T("Raid analysis (strengths and weaknesses) …", "Raid-Auswertung (Stärken und Schwächen) …"), () => OpenAnalysis(0)));
             items.Add(Item(L.T("History and personal bests …", "Verlauf und Bestzeiten …"), () => OpenAnalysis(3)));
             items.Add(new ToolStripSeparator());
-            items.Add(Item(L.T("Lock (clicks go to the game)", "Fixieren (Klicks gehen ans Spiel)"), ToggleLock, _settings.Locked,
+            items.Add(Item("Lock in place (no moving or resizing)", ToggleLock, _settings.Locked));
+            items.Add(Item("Click-through (clicks go to the game)", ToggleClickThrough, _settings.ClickThrough,
                 L.T("Ctrl+Alt+L", "Strg+Alt+L")));
             items.Add(Choice(L.T("Opacity", "Deckkraft"), new[] { 100, 90, 80, 70, 60, 50, 40 }.Select(v => ($"{v} %", v)),
                 _settings.Opacity, v => _settings.Opacity = v));

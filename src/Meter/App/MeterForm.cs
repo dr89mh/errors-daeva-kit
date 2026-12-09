@@ -9,7 +9,8 @@ namespace DpsMeter.App;
 /// <summary>
 /// The meter overlay: fight title with timer (click: choose a fight), in boss fights a bar with the boss HP and the time to
 /// kill, tabs damage / buffs / healing / taken, one bar per player (click: details). Borderless, always on top, never takes the focus from the game; drag by the header, resize at
-/// the edges. Locked = clicks go through to the game.
+/// the edges. Locked = fixed in place (no moving or resizing, everything else still works); click-through = clicks go
+/// through to the game.
 /// </summary>
 internal sealed class MeterForm : Form
 {
@@ -58,6 +59,8 @@ internal sealed class MeterForm : Form
     public ContextMenuStrip? MainMenu { get; set; }
 
     public event Action<int, RowView, Mode>? RowClicked;
+    /// <summary>The lock button in the header was clicked.</summary>
+    public event Action? LockClicked;
 
     /// <summary>Personal bests from the history: fastest kill of a boss (by NPC code), fastest complete run (by zone).</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -111,7 +114,7 @@ internal sealed class MeterForm : Form
 
     public void ApplyLock()
     {
-        if (IsHandleCreated) Theme.ClickThrough(Handle, _settings.Locked);
+        if (IsHandleCreated) Theme.ClickThrough(Handle, _settings.ClickThrough);
         Invalidate();
     }
 
@@ -683,13 +686,13 @@ internal sealed class MeterForm : Form
     {
         if (m.Msg == Theme.WM_NCHITTEST)
         {
-            if (_settings.Locked)
+            if (_settings.ClickThrough)
             {
                 m.Result = Theme.HTTRANSPARENT;
                 return;
             }
             var p = PointToClient(new Point((short)(m.LParam.ToInt64() & 0xFFFF), (short)((m.LParam.ToInt64() >> 16) & 0xFFFF)));
-            var edge = Theme.Edge(p, ClientSize, Math.Max(4, K(5)));
+            var edge = _settings.Locked ? Theme.HTCLIENT : Theme.Edge(p, ClientSize, Math.Max(4, K(5)));
             if (edge != Theme.HTCLIENT)
             {
                 m.Result = edge;
@@ -702,7 +705,7 @@ internal sealed class MeterForm : Form
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (_pressAt is { } at && _pressOn == "title" && (Math.Abs(e.X - at.X) > 3 || Math.Abs(e.Y - at.Y) > 3))
+        if (_pressAt is { } at && _pressOn == "title" && !_settings.Locked && (Math.Abs(e.X - at.X) > 3 || Math.Abs(e.Y - at.Y) > 3))
         {
             // drag the window by its header
             _pressAt = null;
@@ -753,8 +756,7 @@ internal sealed class MeterForm : Form
                 _settings.Hidden = true;
                 break;
             case "lock":
-                _settings.Locked = !_settings.Locked;
-                ApplyLock();
+                LockClicked?.Invoke();
                 break;
             case "reset":
                 _engine.Split();
