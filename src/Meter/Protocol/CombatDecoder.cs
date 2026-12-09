@@ -29,8 +29,17 @@ public sealed record SpawnEvent(long TimeMs, uint Entity, byte Kind, uint NpcCod
     public bool Summonish => Kind is 0x5F or 0x1C or 0x1F or 0x1D or 0x5D;
 }
 
-/// <summary><c>02 38</c>: skill use announcement (start of a cast).</summary>
-public sealed record CastEvent(long TimeMs, uint Actor, uint Skill, uint Target) : GameEvent(TimeMs);
+/// <summary><c>02 38</c>: skill use announcement (start of a cast). <see cref="Kind"/> 2: a skill used on a target (the
+/// frame also carries its position); 0: no target position, either a buff, heal or shield the player pressed (a code
+/// ending in 0) or one the game set off by itself (see <see cref="Auto"/>).</summary>
+public sealed record CastEvent(long TimeMs, uint Actor, uint Skill, uint Target) : GameEvent(TimeMs)
+{
+    public byte Kind { get; init; } = 2;
+
+    /// <summary>Set off by the game, not by a key press: a kind 0 cast with a follow-up code (not ending in 0: a mantra
+    /// pulsing every second, a proc, the next hit of a skill) or of a passive (skill number 70 and up).</summary>
+    public bool Auto => Kind == 0 && (Skill % 10 != 0 || Skill / 10_000 % 100 >= 70);
+}
 
 [Flags]
 public enum HitFlags : ushort
@@ -265,15 +274,15 @@ public static class CombatDecoder
         }
     }
 
-    /// <summary>actor varint, varint, skill u32, u8, kind u8, target varint, ...</summary>
+    /// <summary>actor varint, varint, skill u32, u8 (counts up), kind u8, target varint, ...</summary>
     private static void Cast(ReadOnlySpan<byte> b, long t, List<GameEvent> output)
     {
         var o = 0;
         if (!Wire.TryVarint(b, ref o, out var actor) || !Wire.TryVarint(b, ref o, out _) ||
-            !Wire.TryU32(b, ref o, out var skill) || !Wire.TryU8(b, ref o, out _) || !Wire.TryU8(b, ref o, out _) ||
+            !Wire.TryU32(b, ref o, out var skill) || !Wire.TryU8(b, ref o, out _) || !Wire.TryU8(b, ref o, out var kind) ||
             !Wire.TryVarint(b, ref o, out var target)) return;
         if (actor == 0 || actor > MaxEntity || skill == 0 || skill > 299_999_999) return;
-        output.Add(new CastEvent(t, actor, skill, target));
+        output.Add(new CastEvent(t, actor, skill, target) { Kind = kind });
     }
 
     /// <summary>

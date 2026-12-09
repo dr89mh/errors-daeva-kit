@@ -43,6 +43,8 @@ public static class RaidHtml
             th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line)}th{background:var(--head);color:var(--dim);font-weight:600;font-size:13px}
             td.num{text-align:right;white-space:nowrap}.bar{height:8px;border-radius:4px;background:#e05a5a99}.bar.group{background:#f0b43c99}
             .chart{background:var(--panel);border-radius:10px;padding:14px}svg text{fill:var(--dim);font-size:11px}
+            table.deaths{background:none;margin-top:8px;font-size:14px}table.deaths td{padding:3px 6px;border:0;vertical-align:top}
+            table.deaths tr.dim{color:var(--dim)}.k0{color:var(--bad)}.k3{color:var(--accent)}.k2,.k4{color:var(--dim)}
             .legend span{display:inline-block;margin:6px 14px 0 0;font-size:13px}.legend i{display:inline-block;width:12px;height:6px;margin-right:6px;vertical-align:middle}
             footer{margin-top:40px;color:var(--dim);font-size:12px}
             </style></head><body><main>
@@ -112,6 +114,27 @@ public static class RaidHtml
                           $"<td class=num>{c.Deaths}</td><td class=num>{c.Players}</td><td>{E(c.Tip ?? "")}</td></tr>");
             }
             sb.Append("</table>");
+        }
+
+        if (r.Members.Any(m => m.AllDeaths > 0))
+        {
+            sb.Append($"<h2>{E(L.T("Deaths per member", "Tode pro Mitglied"))}</h2><p class=dim>{E(L.T(
+                "own mistake = a mechanic one can dodge · individual = another attack, still the player's own death · group mechanic and died in a wipe are not counted",
+                "eigener Fehler = Mechanik, der man ausweichen kann · individuell = anderer Angriff, trotzdem ein eigener Tod · Gruppen-Mechanik und Tod im Wipe zählen nicht"))}</p><div class=grid>");
+            foreach (var m in RaidText.Ordered(r))
+            {
+                sb.Append($"<div class=card style=\"--c:{Hex(m.Class)}\"><h3>{E(m.Name)} – {E(ClassInfo.Name(m.Class))}<span>{E(RaidText.Summary(m))}</span></h3>");
+                if (m.DeathLines.Count > 0)
+                {
+                    sb.Append("<table class=deaths>");
+                    foreach (var l in m.DeathLines)
+                        sb.Append($"<tr{(l.Counts ? "" : " class=dim")}><td class=num>{l.Count}×</td><td>{E(l.Cause)}</td>" +
+                                  $"<td class=\"k{(int)l.Kind}\">{E(l.KindText)}</td><td class=dim>{E(l.PullsText)}</td></tr>");
+                    sb.Append("</table>");
+                }
+                sb.Append("</div>");
+            }
+            sb.Append("</div>");
         }
 
         if (r.PullList.Count > 1) Charts(sb, r);

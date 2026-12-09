@@ -7,8 +7,9 @@ namespace DpsMeter.Meter;
 /// boss. New modes go at the end (the tabs keep their numbers).</summary>
 public enum Mode { Damage, Healing, Taken, Buffs, BuffsReceived, Rotation, Deaths, Debuffs }
 
-/// <summary>A cast of a player: milliseconds since the fight began and the skill.</summary>
-public readonly record struct CastMark(int Ms, uint Skill);
+/// <summary>A cast of a player: milliseconds since the fight began and the skill. <see cref="Auto"/>: the game set it off
+/// without a key press (a mantra pulsing every second, a passive, a proc, the follow-up hit of a skill).</summary>
+public readonly record struct CastMark(int Ms, uint Skill, bool Auto = false);
 
 /// <summary>An enemy hit on a player (for the analysis: which mechanics hit whom).</summary>
 public readonly record struct TakenHit(int Ms, uint Victim, uint Actor, uint Skill, long Amount);

@@ -152,7 +152,7 @@ public sealed class MeterEngine(GameData data)
     private readonly Dictionary<uint, long> _maxHp = new();
     /// <summary>The last HP the game sent per player (it sends nothing while the HP stays the same).</summary>
     private readonly Dictionary<uint, long> _lastHp = new();
-    private readonly List<(long T, uint Actor, uint Skill)> _preCasts = new();
+    private readonly List<(long T, uint Actor, uint Skill, bool Auto)> _preCasts = new();
 
     /// <summary>A death recap covers this long before the death.</summary>
     public const int RecapMs = 10_000;
@@ -647,11 +647,11 @@ public sealed class MeterEngine(GameData data)
         if (_cur is { Active: true } f)
         {
             var who = f.Find(c.Actor) ?? (Counts(c.Actor) ? Holder(f, c.Actor) : null);
-            who?.Casts.Add(new CastMark((int)Math.Max(0, c.TimeMs - f.StartMs), c.Skill));
+            who?.Casts.Add(new CastMark((int)Math.Max(0, c.TimeMs - f.StartMs), c.Skill, c.Auto));
             return;
         }
         _preCasts.RemoveAll(p => c.TimeMs - p.T > 4_000);
-        if (_preCasts.Count < 64) _preCasts.Add((c.TimeMs, c.Actor, c.Skill));
+        if (_preCasts.Count < 64) _preCasts.Add((c.TimeMs, c.Actor, c.Skill, c.Auto));
     }
 
     private void Remember(uint player, Recent r)
@@ -936,9 +936,9 @@ public sealed class MeterEngine(GameData data)
         _cur = f;
         _fights.Add(f);
         // the opener was cast before the first hit
-        foreach (var (time, actor, skill) in _preCasts)
+        foreach (var (time, actor, skill, auto) in _preCasts)
             if (t - time <= 3_000 && Counts(actor))
-                Holder(f, actor).Casts.Add(new CastMark(0, skill));
+                Holder(f, actor).Casts.Add(new CastMark(0, skill, auto));
         _preCasts.Clear();
         // buffs from before the pull count from the first hit on
         foreach (var (target, on) in _effects)
@@ -1658,7 +1658,7 @@ public sealed class MeterEngine(GameData data)
                 m.Buffed += c.Buffed;
                 Combatant.AddSeries(m.SupportPerSecond, c.SupportPerSecond, (int)(offset / 1000));
                 m.MergeEffects(c, keepCaster: false);
-                foreach (var cast in c.Casts) m.Casts.Add(new CastMark(cast.Ms + (int)offset, cast.Skill));
+                foreach (var cast in c.Casts) m.Casts.Add(cast with { Ms = cast.Ms + (int)offset });
                 m.Damage += c.Damage;
                 m.Healing += c.Healing;
                 m.Taken += c.Taken;

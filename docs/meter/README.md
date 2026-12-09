@@ -23,6 +23,8 @@ the skill icons from NCSOFT's official game data server (can be switched off).
 
 ![Raid analysis: strengths and weaknesses of every member](analysis.png)
 
+![Raid analysis: every member's deaths by cause, whose fault and pull](analysis-deaths.png)
+
 ![Raid analysis: progress and DPS per pull](analysis-group.png)
 
 *Player names in the images are made up.*
@@ -105,15 +107,32 @@ the skill icons from NCSOFT's official game data server (can be switched off).
     strengths and weaknesses with a tip, e.g. "Damage 18 % below the class average → compare the rotation tab with a
     stronger player of the class", "Died 5× to Stomp and spikes → dodge or block", "Sprint Mantra often down (69 %
     uptime)", "No own death in 12 pulls".
-  - *Deaths*: deaths by cause, with the group mechanics the whole raid has to solve, and the own deaths per member.
+  - *Deaths*: a card per member with every death by cause, whose fault it was and in which pulls, the most own
+    deaths first; below, the deaths by cause for the whole raid:
+
+    ```
+    Ranger 1 – Ranger | 28 deaths in 15 pulls · 22 own
+    - 7× Stomp and spikes – own mistake – pulls 4, 5 (2×), 7, 9, 10, 14
+    - 3× Attack #220 – individual – pulls 8, 14, 15
+    - 6× Red orb (not collected) – group mechanic – pulls 1, 2, 4, 7, 12, 13
+    - 3× Died in a wipe – not counted – pulls 2, 5, 14
+    ```
+
+    *own mistake*: a mechanic one can dodge; *individual*: another attack (still the player's own death, the game data
+    only knows it as "Attack #…"); *tank hit*; *group mechanic* and *died in a wipe* are not counted. A click on a card
+    copies it for Discord.
   - *Group*: the boss HP left after every pull (the progress of the evening) and every member's DPS per pull.
   - *History & bests*: best kill per boss, your best DPS and the last boss fights.
-  - **Copy for Discord** (short Markdown text) and **Save as HTML** (one page to share).
+  - **Copy for Discord** (short Markdown text), **Copy deaths** (every member's card as text) and **Save as HTML**
+    (one page to share, with the death cards).
 
-  Fair to the players: deaths in a wipe (after most of the raid is dead) and deaths by group mechanics are not held
-  against anyone; DPS counts only while the player was alive and is compared with the same class (or the raid
-  median); players who were barely there are left out of the ranking. The mechanic names come from the raid
-  announcer (`src/Meter/data/mechanics.json`).
+  Fair to the players: deaths in a wipe and deaths by group mechanics are not held against anyone. A wipe starts a
+  few seconds before most of the raid (70 %) is dead *at the same time*: who died early in a long pull and was
+  resurrected does not count towards it. A player counts as dead until the next key press. DPS counts only while the
+  player was alive and is compared with the same class (or the raid median); players who were barely there are left
+  out of the ranking. The active time counts key presses only: what the game sets off by itself (a chanter's mantra
+  pulsing every second, passives, procs, the follow-up hits of a skill) does not make anyone look busy. The mechanic
+  names come from the raid announcer (`src/Meter/data/mechanics.json`).
 - **Streamer mode** (menu → *Streamer mode (no player names)*): other players appear as class and number ("Cleric 2"),
   you as "You", in the meter, the details, the analysis and the copied texts.
 - **Ping:** not in the meter; the kit's Ping module shows it in a small box of its own.

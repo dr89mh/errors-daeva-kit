@@ -27,6 +27,8 @@
     <Compile Include="..\..\src\Meter\Protocol\CombatDecoder.cs" Link="Meter\Protocol\CombatDecoder.cs" />
     <Compile Include="..\..\src\Meter\Protocol\PowerMessages.cs" Link="Meter\Protocol\PowerMessages.cs" />
     <EmbeddedResource Include="..\..\src\Meter\data\*.json" LogicalName="data/%(Filename)%(Extension)" />
+    <!-- the frame codes, so that the decoder can be fed real frame bodies -->
+    <EmbeddedResource Include="..\..\src\Meter\opcodes.json" LogicalName="opcodes.json" />
   </ItemGroup>
 
   <ItemGroup>

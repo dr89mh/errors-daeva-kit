@@ -6,6 +6,51 @@ public sealed record Finding(string Text, double Weight, string? Tip = null);
 /// <summary>Why players died: a mechanic (or skill), how often, and what to do.</summary>
 public sealed record CauseRow(string Name, uint Skill, int Deaths, int Players, MechanicKind Kind, string? Tip);
 
+/// <summary>Whose fault a death was. <see cref="Group"/> and <see cref="Wipe"/> are not held against the player.</summary>
+public enum DeathKind
+{
+    /// <summary>A mechanic one can dodge (data/mechanics.json "avoid").</summary>
+    Mistake,
+    /// <summary>Any other attack: the player's own death, but nobody has said yet how to avoid it.</summary>
+    Individual,
+    /// <summary>A hit meant for the tank.</summary>
+    Tank,
+    /// <summary>A mechanic the group failed: it hits everyone (a red orb nobody took).</summary>
+    Group,
+    /// <summary>In a wipe: most of the raid was dead or dying anyway.</summary>
+    Wipe,
+}
+
+/// <summary>Deaths of one member by one cause: how many, and in which pulls (a pull twice for two deaths in it).</summary>
+public sealed record DeathLine(string Cause, uint Skill, DeathKind Kind, IReadOnlyList<int> Pulls, string? Tip)
+{
+    public int Count => Pulls.Count;
+
+    public bool Counts => Kind is not (DeathKind.Group or DeathKind.Wipe);
+
+    public string KindText => Label(Kind);
+
+    public static string Label(DeathKind kind) => kind switch
+    {
+        DeathKind.Mistake => L.T("own mistake", "eigener Fehler"),
+        DeathKind.Individual => L.T("individual", "individuell"),
+        DeathKind.Tank => L.T("tank hit", "Tank-Schlag"),
+        DeathKind.Group => L.T("group mechanic", "Gruppen-Mechanik"),
+        _ => L.T("not counted", "zählt nicht"),
+    };
+
+    /// <summary>"pull 4", "pulls 3, 4, 5", "pull 13 (2×)", "pulls 2, 13 (2×)".</summary>
+    public string PullsText
+    {
+        get
+        {
+            var parts = Pulls.GroupBy(p => p).OrderBy(g => g.Key)
+                .Select(g => g.Key.ToString(L.Culture) + (g.Count() > 1 ? $" ({g.Count()}×)" : "")).ToList();
+            return (parts.Count == 1 ? L.T("pull ", "Pull ") : L.T("pulls ", "Pulls ")) + string.Join(", ", parts);
+        }
+    }
+}
+
 /// <summary>One raid member over the analysed pulls. <see cref="Deaths"/> are the own deaths (not in a wipe, not by a
 /// group mechanic); <see cref="AllDeaths"/> counts every death.</summary>
 public sealed record MemberReport(string Name, int Class, bool Self, int Pulls, int Kills, long Damage, double Dps,
@@ -15,6 +60,9 @@ public sealed record MemberReport(string Name, int Class, bool Self, int Pulls, 
     IReadOnlyList<CauseRow> DeathCauses, IReadOnlyList<Finding> Strengths, IReadOnlyList<Finding> Weaknesses)
 {
     public bool Tank => Class is 12;
+
+    /// <summary>Every death of the member, by cause and whose fault it was, the most first.</summary>
+    public IReadOnlyList<DeathLine> DeathLines { get; init; } = [];
 }
 
 /// <summary>One pull: when, how long, the boss HP left (0: kill), and every member's damage per second while alive (by
@@ -60,6 +108,7 @@ public static class RaidAnalysis
         public readonly Dictionary<string, (double Sum, int N)> Buffs = new();
         public readonly Dictionary<string, (uint Skill, int N, MechanicKind Kind, string? Tip)> Causes = new();
         public readonly Dictionary<string, int> AvoidableBy = new();
+        public readonly List<(int Pull, string Cause, uint Skill, DeathKind Kind, string? Tip)> DeathList = new();
     }
 
     /// <summary>Boss pulls of <paramref name="fights"/> (optionally only one boss) analysed.</summary>
@@ -88,6 +137,7 @@ public static class RaidAnalysis
             var wipeAt = killed ? int.MaxValue : WipeMoment(f);
             var pullDps = new Dictionary<string, double>();
             pullRows.Add((f, killed, left, pullDps));
+            var pullNo = pullRows.Count; // as in the pull list (1, 2, …)
             foreach (var c in f.Players.Values)
             {
                 if (c.Damage <= 0 && c.Healing <= 0 && c.Casts.Count == 0) continue;
@@ -123,6 +173,16 @@ public static class RaidAnalysis
                     if (!causes.TryGetValue(label, out var rc)) rc = (d.Skill, 0, new HashSet<string>(), kind, mech?.Tip);
                     rc.Who.Add(real);
                     causes[label] = rc with { N = rc.N + 1 };
+                    // a group mechanic stays one when it wiped the raid (a red orb kills everyone)
+                    var why = kind == MechanicKind.Group ? DeathKind.Group
+                        : d.FightMs >= wipeAt ? DeathKind.Wipe
+                        : kind switch
+                        {
+                            MechanicKind.Avoidable => DeathKind.Mistake,
+                            MechanicKind.Tank => DeathKind.Tank,
+                            _ => DeathKind.Individual,
+                        };
+                    m.DeathList.Add((pullNo, label, d.Skill, why, mech?.Tip));
                     // the group's deaths: in a wipe, or by a mechanic the group failed
                     if (d.FightMs >= wipeAt || kind == MechanicKind.Group)
                     {
@@ -292,11 +352,21 @@ public static class RaidAnalysis
 
             var memberCauses = m.Causes.OrderByDescending(kv => kv.Value.N)
                 .Select(kv => new CauseRow(kv.Key, kv.Value.Skill, kv.Value.N, 1, kv.Value.Kind, kv.Value.Tip)).ToList();
+            // the own deaths first, then the group's; a wipe is one line (what hit last hardly matters there)
+            var deathLines = m.DeathList.GroupBy(d => d.Kind == DeathKind.Wipe ? (Cause: "", d.Kind) : (d.Cause, d.Kind))
+                .Select(g => new DeathLine(g.Key.Kind == DeathKind.Wipe ? L.T("Died in a wipe", "Im Wipe gestorben") : g.Key.Cause,
+                    g.Key.Kind == DeathKind.Wipe ? 0 : g.First().Skill, g.Key.Kind, g.Select(d => d.Pull).OrderBy(p => p).ToList(),
+                    g.Key.Kind == DeathKind.Wipe ? null : g.First().Tip))
+                .OrderByDescending(l => l.Counts).ThenBy(l => l.Kind == DeathKind.Wipe).ThenByDescending(l => l.Count)
+                .ThenBy(l => l.Kind).ThenBy(l => l.Pulls[0]).ToList();
             reports.Add(new MemberReport(display, m.Class, m.Self, m.Pulls, m.Kills, m.Damage, dps, reference, refLabel,
                 takes ? ranking.IndexOf(m.Name) + 1 : 0, active, activeMedian, m.Deaths, m.AllDeaths, deathMedian, m.AvoidableHits,
                 avoidMedian, m.Hits > 0 ? m.Crits / (double)m.Hits : 0, back, backRef, mainBuff.Key, mainBuff.Key is null ? double.NaN : mainBuff.Uptime,
                 supportShare, m.AliveMs > 0 ? m.Healing / (m.AliveMs / 1000.0) : 0, consistency, takes, memberCauses,
-                strengths.OrderByDescending(x => x.Weight).Take(4).ToList(), weaknesses.OrderByDescending(x => x.Weight).Take(4).ToList()));
+                strengths.OrderByDescending(x => x.Weight).Take(4).ToList(), weaknesses.OrderByDescending(x => x.Weight).Take(4).ToList())
+            {
+                DeathLines = deathLines,
+            });
         }
         reports.Sort((a, b) => a.Participating != b.Participating ? b.Participating.CompareTo(a.Participating) : b.Dps.CompareTo(a.Dps));
 
@@ -325,25 +395,41 @@ public static class RaidAnalysis
         f.Enemies.Values.Where(e => e.Boss && e.Name is not null).MaxBy(e => e.Damage)?.Name ?? "";
 
     /// <summary>Milliseconds into a lost pull from which the deaths are the wipe's: a few seconds before most of the raid
-    /// was dead (int.MaxValue: no wipe).</summary>
+    /// was dead at the same time (int.MaxValue: no wipe). Players got up again in long pulls: who died once early on and
+    /// was resurrected does not count towards the wipe.</summary>
     private static int WipeMoment(Fight f)
     {
-        var count = f.Players.Values.Count(c => c.Damage > 0 || c.Healing > 0);
-        if (count < 3) return int.MaxValue;
-        var first = f.DeathLog.GroupBy(d => d.Entity).Select(g => g.Min(d => d.FightMs)).OrderBy(t => t).ToList();
-        var need = (int)Math.Ceiling(count * WipeShare);
-        return first.Count >= need ? Math.Max(0, first[need - 1] - 5_000) : int.MaxValue;
+        var players = f.Players.Values.Where(c => c.Damage > 0 || c.Healing > 0).ToList();
+        if (players.Count < 3) return int.MaxValue;
+        var need = (int)Math.Ceiling(players.Count * WipeShare);
+        // the last deaths can come after the last hit that ends the fight
+        var duration = Math.Max(f.DurationMs(0), f.DeathLog.Select(d => (long)d.FightMs + 1_000).DefaultIfEmpty(0).Max());
+        var seconds = (int)Math.Ceiling(duration / 1000.0);
+        var dead = new int[Math.Max(0, seconds)];
+        foreach (var c in players)
+        {
+            var deaths = f.DeathLog.Where(d => d.Entity == c.Entity).ToList();
+            if (deaths.Count == 0) continue;
+            var (gone, _, _) = Timeline(c, deaths, duration);
+            for (var s = 0; s < seconds; s++)
+                if (gone[s]) dead[s]++;
+        }
+        for (var s = 0; s < seconds; s++)
+            if (dead[s] >= need) return Math.Max(0, s * 1000 - 5_000);
+        return int.MaxValue;
     }
 
-    /// <summary>Time alive and time active (a skill used within the last 1.5 s) of a player in one pull. After a death
-    /// the player counts as dead until the next own action (a resurrection is not in the stream).</summary>
-    private static (long Alive, long Active) Activity(Combatant c, List<DeathRecord> deaths, long duration)
+    /// <summary>Per second of a pull: dead or not, and a skill used (within the last 1.5 s). After a death the player
+    /// counts as dead until the next own action (a resurrection is not in the stream). Only key presses count: what the
+    /// game sets off by itself (a chanter's mantra pulses every second, passives, procs) would make anyone look busy all
+    /// the time and get up right after a death. <c>UseDamage</c>: no cast frames, seconds with own damage instead.</summary>
+    private static (bool[] Dead, bool[] Acting, bool UseDamage) Timeline(Combatant c, List<DeathRecord> deaths, long duration)
     {
-        var seconds = (int)Math.Ceiling(duration / 1000.0);
-        if (seconds <= 0) return (0, 0);
+        var seconds = Math.Max(0, (int)Math.Ceiling(duration / 1000.0));
         var dead = new bool[seconds];
         var acting = new bool[seconds];
-        foreach (var cast in c.Casts)
+        var pressed = c.Casts.Where(x => !x.Auto).ToList();
+        foreach (var cast in pressed)
         {
             var s = cast.Ms / 1000;
             if (s < seconds) acting[s] = true;
@@ -351,25 +437,35 @@ public static class RaidAnalysis
         }
         var dmg = c.PerSecond[0];
         var heal = c.PerSecond[1];
-        var useDamage = c.Casts.Count == 0; // no cast frames: seconds with own damage instead
+        var useDamage = pressed.Count == 0;
+        if (useDamage)
+            for (var s = 0; s < seconds && s < dmg.Count; s++)
+                if (dmg[s] > 0) acting[s] = true;
         foreach (var d in deaths.OrderBy(d => d.FightMs))
         {
             var from = d.FightMs / 1000;
             var to = seconds;
             for (var s = from + 2; s < seconds; s++)
-                if (acting[s] || s < heal.Count && heal[s] > 0 || useDamage && s < dmg.Count && dmg[s] > 0)
+                if (acting[s] || s < heal.Count && heal[s] > 0)
                 {
                     to = s;
                     break;
                 }
             for (var s = Math.Max(0, from); s < to && s < seconds; s++) dead[s] = true;
         }
+        return (dead, acting, useDamage);
+    }
+
+    /// <summary>Time alive and time active (a key pressed within the last 1.5 s) of a player in one pull.</summary>
+    private static (long Alive, long Active) Activity(Combatant c, List<DeathRecord> deaths, long duration)
+    {
+        var (dead, acting, _) = Timeline(c, deaths, duration);
         long alive = 0, active = 0;
-        for (var s = 0; s < seconds; s++)
+        for (var s = 0; s < dead.Length; s++)
         {
             if (dead[s]) continue;
             alive++;
-            if (acting[s] || useDamage && s < dmg.Count && dmg[s] > 0) active++;
+            if (acting[s]) active++;
         }
         return (alive * 1000, active * 1000);
     }

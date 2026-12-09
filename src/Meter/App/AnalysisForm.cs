@@ -22,7 +22,7 @@ internal sealed class AnalysisForm : Form
     private readonly AnalysisCanvas _canvas;
     private readonly ComboBox _sourceBox = Combo(220);
     private readonly ComboBox _bossBox = Combo(240);
-    private readonly Button _refresh, _copy, _html;
+    private readonly Button _refresh, _copy, _copyDeaths, _html;
     private readonly Label _status = new() { AutoSize = true, ForeColor = Theme.Dim, Margin = new Padding(10, 13, 0, 0) };
     private bool _filling;
 
@@ -46,7 +46,8 @@ internal sealed class AnalysisForm : Form
             Dock = DockStyle.Top, Height = 46, BackColor = Theme.Header, Padding = new Padding(8, 6, 8, 0), WrapContents = false,
         };
         _refresh = Btn(L.T("Refresh", "Aktualisieren"), (_, _) => Reload());
-        _copy = Btn(L.T("Copy for Discord", "Für Discord kopieren"), (_, _) => CopyDiscord());
+        _copy = Btn(L.T("Copy for Discord", "Für Discord kopieren"), (_, _) => CopyDiscord(deaths: false));
+        _copyDeaths = Btn(L.T("Copy deaths", "Tode kopieren"), (_, _) => CopyDiscord(deaths: true));
         _html = Btn(L.T("Save as HTML", "Als HTML speichern"), (_, _) => SaveHtml());
         _sourceBox.Items.AddRange([L.T("This session", "Diese Sitzung"), L.T("Open recording …", "Mitschnitt öffnen …")]);
         _sourceBox.SelectedIndex = 0;
@@ -60,7 +61,7 @@ internal sealed class AnalysisForm : Form
         {
             if (!_filling) Analyze();
         };
-        bar.Controls.AddRange([_sourceBox, _bossBox, _refresh, _copy, _html, _status]);
+        bar.Controls.AddRange([_sourceBox, _bossBox, _refresh, _copy, _copyDeaths, _html, _status]);
         _canvas = new AnalysisCanvas(this) { Dock = DockStyle.Fill };
         Controls.Add(_canvas);
         Controls.Add(bar);
@@ -166,7 +167,7 @@ internal sealed class AnalysisForm : Form
             ? (_sourceName.Length > 0 ? _sourceName + ": " : "") + L.T("no boss pull of at least 20 s yet", "noch kein Boss-Pull von mindestens 20 s")
             : (_sourceName.Length > 0 ? _sourceName + "  ·  " : "") + L.T($"{Fmt.Pulls(_report.Pulls)}, {_report.Kills} kills",
                 $"{Fmt.Pulls(_report.Pulls)}, {_report.Kills} Kills");
-        _copy.Enabled = _html.Enabled = _report is not null;
+        _copy.Enabled = _copyDeaths.Enabled = _html.Enabled = _report is not null;
         _canvas.ResetScroll();
         _canvas.Invalidate();
     }
@@ -217,16 +218,23 @@ internal sealed class AnalysisForm : Form
 
     // ----- export ----------------------------------------------------------------------------------------------------
 
-    private void CopyDiscord()
+    /// <summary>The short analysis, or every member's deaths by cause and pull.</summary>
+    private void CopyDiscord(bool deaths)
     {
         if (_report is null) return;
-        var text = RaidText.Format(_report, markdown: true, compact: true);
+        Copy(deaths ? RaidText.Deaths(_report, markdown: true) : RaidText.Format(_report, markdown: true, compact: true), null);
+    }
+
+    /// <summary>Puts a text for Discord on the clipboard (<paramref name="what"/>: shown in the status, e.g. a member).</summary>
+    public void Copy(string text, string? what)
+    {
         try
         {
             Clipboard.SetText(text);
-            _status.Text = text.Length > 2000
-                ? L.T($"Copied ({text.Length} characters: Discord needs two messages).", $"Kopiert ({text.Length} Zeichen: Discord braucht zwei Nachrichten).")
-                : L.T("Copied for Discord.", "Für Discord kopiert.");
+            var messages = (text.Length + 1999) / 2000;
+            _status.Text = (what is null ? L.T("Copied for Discord", "Für Discord kopiert") : L.T($"Copied: {what}", $"Kopiert: {what}")) +
+                           (messages > 1 ? L.T($" ({text.Length} characters: Discord needs {messages} messages).",
+                               $" ({text.Length} Zeichen: Discord braucht {messages} Nachrichten).") : ".");
         }
         catch (System.Runtime.InteropServices.ExternalException) { }
     }
@@ -263,6 +271,9 @@ internal sealed class AnalysisCanvas : Control
     private int _scroll;
     private int _contentH;
     private int? _hoverTab;
+    private bool _hoverCard;
+    /// <summary>The member cards of the deaths tab as last painted (unscrolled), for a click to copy one.</summary>
+    private readonly List<(Rectangle R, MemberReport M)> _deathCards = new();
     private float _k = 1;
     private Font _fH = null!, _fBold = null!, _fText = null!, _fSmall = null!;
 
@@ -493,11 +504,35 @@ internal sealed class AnalysisCanvas : Control
         return string.Join("  ·  ", parts);
     }
 
-    /// <summary>Deaths by cause with a bar, then the own deaths of every member.</summary>
+    /// <summary>Every member's deaths by cause, whose fault and in which pulls, then the deaths by cause for the whole raid.</summary>
     private int Deaths(Graphics g, Rectangle area)
     {
         if (Report is not { } r) return Empty(g, area, NoData);
         var y = Head(g, area, r);
+        Theme.Str(g, L.T("Deaths per member", "Tode pro Mitglied"), _fBold, new Rectangle(area.X, y, area.Width, K(24)), Theme.Text, Theme.Left);
+        y += K(24);
+        var legend = L.T("own mistake = a mechanic one can dodge · individual = another attack, still the player's own death · " +
+                         "group mechanic and died in a wipe are not counted · click a card to copy it for Discord",
+            "eigener Fehler = Mechanik, der man ausweichen kann · individuell = anderer Angriff, trotzdem ein eigener Tod · " +
+            "Gruppen-Mechanik und Tod im Wipe zählen nicht · Klick auf eine Karte kopiert sie für Discord");
+        var legendH = TextH(g, legend, _fSmall, area.Width);
+        TextRenderer.DrawText(g, legend, _fSmall, new Rectangle(area.X, y, area.Width, legendH), Theme.Dim, Wrap);
+        y += legendH + K(8);
+        // a card per member, in columns
+        var columns = Math.Max(1, area.Width / K(540));
+        var gap = K(12);
+        var cardW = (area.Width - gap * (columns - 1)) / columns;
+        var colY = Enumerable.Repeat(y, columns).ToArray();
+        _deathCards.Clear();
+        foreach (var m in RaidText.Ordered(r))
+        {
+            var col = Array.IndexOf(colY, colY.Min());
+            var top = colY[col];
+            var x = area.X + col * (cardW + gap);
+            colY[col] = DeathCard(g, m, new Rectangle(x, top, cardW, 0)) + gap;
+            _deathCards.Add((new Rectangle(x, top, cardW, colY[col] - gap - top), m));
+        }
+        y = colY.Max() + K(10);
         Theme.Str(g, L.T("Deaths by cause", "Tode nach Ursache"), _fBold, new Rectangle(area.X, y, area.Width, K(24)), Theme.Text, Theme.Left);
         y += K(28);
         var max = Math.Max(1, r.Causes.Select(c => c.Deaths).DefaultIfEmpty(1).Max());
@@ -522,20 +557,58 @@ internal sealed class AnalysisCanvas : Control
                     Theme.Text, Theme.Left);
             y += row.Height;
         }
-        y += K(18);
-        Theme.Str(g, L.T("Own deaths per member", "Eigene Tode pro Mitglied"), _fBold, new Rectangle(area.X, y, area.Width, K(24)), Theme.Text, Theme.Left);
-        y += K(28);
-        foreach (var m in r.Members.OrderByDescending(m => m.Deaths))
-        {
-            var row = new Rectangle(area.X, y, area.Width, K(24));
-            Theme.Str(g, m.Name, _fText, new Rectangle(row.X, row.Y, nameW, row.Height), ClassInfo.Color(m.Class), Theme.Left);
-            var counts = L.T($"{m.Deaths} own / {m.AllDeaths} in all", $"{m.Deaths} eigene / {m.AllDeaths} insgesamt");
-            Theme.Str(g, counts, _fSmall, new Rectangle(row.X + nameW + K(10), row.Y, K(250), row.Height), Theme.Dim, Theme.Left);
-            var causes = string.Join(", ", m.DeathCauses.Take(4).Select(c => $"{c.Name} {c.Deaths}×"));
-            Theme.Str(g, causes, _fSmall, new Rectangle(row.X + nameW + K(266), row.Y, row.Right - nameW - K(266), row.Height), Theme.Text, Theme.Left);
-            y += row.Height;
-        }
         return y;
+    }
+
+    private static Color KindColor(DeathKind kind) => kind switch
+    {
+        DeathKind.Mistake => Bad,
+        DeathKind.Individual => Theme.Text,
+        DeathKind.Group => Theme.Accent,
+        _ => Theme.Dim,
+    };
+
+    /// <summary>One member's deaths: "3×  Red orb  group mechanic  pulls 3, 4, 5" per cause.</summary>
+    private int DeathCard(Graphics g, MemberReport m, Rectangle r)
+    {
+        var pad = K(12);
+        var inner = r.Width - 2 * pad;
+        var countW = K(34);
+        var kindW = Math.Max(TextRenderer.MeasureText(DeathLine.Label(DeathKind.Group), _fSmall).Width,
+            TextRenderer.MeasureText(DeathLine.Label(DeathKind.Mistake), _fSmall).Width) + K(10);
+        var causeW = (int)((inner - countW - kindW) * 0.52);
+        var pullsW = inner - countW - kindW - causeW;
+        var rows = m.DeathLines.Select(l => Math.Max(K(21), Math.Max(TextH(g, l.Cause, _fText, causeW - K(8)), TextH(g, l.PullsText, _fSmall, pullsW))))
+            .ToList();
+        var height = K(38) + (rows.Count == 0 ? K(4) : rows.Sum() + K(4)) + K(8);
+        var card = new Rectangle(r.X, r.Y, r.Width, height);
+        var color = ClassInfo.Color(m.Class);
+        using (var path = Theme.Rounded(card, K(6)))
+        using (var b = new SolidBrush(Theme.Panel))
+            g.FillPath(b, path);
+        using (var b = new SolidBrush(color)) g.FillRectangle(b, card.X, card.Y + K(6), K(4), K(24));
+        var summary = RaidText.Summary(m);
+        var summaryW = TextRenderer.MeasureText(summary, _fText).Width;
+        var title = $"{m.Name} – {ClassInfo.Name(m.Class)}";
+        Theme.Str(g, title, _fBold, new Rectangle(card.X + pad, card.Y + K(4), inner - summaryW - K(8), K(30)), color, Theme.Left);
+        Theme.Str(g, summary, _fText, new Rectangle(card.Right - pad - summaryW, card.Y + K(4), summaryW, K(30)),
+            m.Deaths > 0 ? Theme.Text : Good, Theme.Right);
+        var y = card.Y + K(38);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var l = m.DeathLines[i];
+            var x = card.X + pad;
+            var dim = l.Counts ? Theme.Text : Theme.Dim;
+            Theme.Str(g, $"{l.Count}×", _fBold, new Rectangle(x, y, countW - K(6), K(21)), dim, Theme.Right);
+            x += countW;
+            TextRenderer.DrawText(g, l.Cause, _fText, new Rectangle(x, y + K(1), causeW - K(8), rows[i]), dim, Wrap);
+            x += causeW;
+            Theme.Str(g, l.KindText, _fSmall, new Rectangle(x, y, kindW, K(21)), KindColor(l.Kind), Theme.Left);
+            x += kindW;
+            TextRenderer.DrawText(g, l.PullsText, _fSmall, new Rectangle(x, y + K(3), pullsW, rows[i]), Theme.Dim, Wrap);
+            y += rows[i];
+        }
+        return card.Bottom;
     }
 
     /// <summary>Progress pull by pull (boss HP taken, a kill in green) and every member's damage per second per pull.</summary>
@@ -708,23 +781,42 @@ internal sealed class AnalysisCanvas : Control
 
     // ----- input -----------------------------------------------------------------------------------------------------
 
+    /// <summary>The member card of the deaths tab under the mouse.</summary>
+    private MemberReport? CardAt(Point p)
+    {
+        if (_tab != 1 || p.Y < TabsH) return null;
+        var at = new Point(p.X, p.Y + _scroll);
+        foreach (var (r, m) in _deathCards)
+            if (r.Contains(at)) return m;
+        return null;
+    }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
         int? hover = null;
         foreach (var (t, r) in Tabs())
             if (r.Contains(e.Location)) hover = t;
-        if (hover == _hoverTab) return;
+        var card = _form is not null && CardAt(e.Location) is not null;
+        if (hover == _hoverTab && card == _hoverCard) return;
+        var repaint = hover != _hoverTab;
         _hoverTab = hover;
-        Cursor = hover is null ? Cursors.Default : Cursors.Hand;
-        Invalidate();
+        _hoverCard = card;
+        Cursor = hover is not null || card ? Cursors.Hand : Cursors.Default;
+        if (repaint) Invalidate();
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
         foreach (var (t, r) in Tabs())
-            if (r.Contains(e.Location)) Tab = t;
+            if (r.Contains(e.Location))
+            {
+                Tab = t;
+                return;
+            }
+        if (e.Button == MouseButtons.Left && CardAt(e.Location) is { } m)
+            _form?.Copy(RaidText.MemberDeaths(m, markdown: true), L.T($"deaths of {m.Name}", $"Tode von {m.Name}"));
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)
