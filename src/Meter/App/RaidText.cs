@@ -92,6 +92,66 @@ public static class RaidText
         return sb.ToString().TrimEnd();
     }
 
+    /// <summary>One pull for Discord (the pull view's copy button): the result, what happened (without the boss's HP
+    /// steps), and every player's numbers.
+    /// <code>
+    /// ## Pull 7 – Eternal Ludra
+    /// 20:38 · 1:28 · wipe, 79.9 % HP left · 15 deaths, 6 own
+    /// `0:18` † Ranger 1 died: Stomp and spikes 92.1k – own mistake
+    /// </code></summary>
+    public static string Pull(RaidReport r, PullInfo p, bool markdown, bool hpSteps = false)
+    {
+        var sb = new StringBuilder();
+        string B(string s) => markdown ? $"**{s}**" : s;
+        string T(int ms) => markdown ? $"`{Fmt.Duration(ms),5}`" : $"{Fmt.Duration(ms),5}";
+        var title = L.T($"Pull {p.N} – {p.Boss}", $"Pull {p.N} – {p.Boss}") + (r.Zone.Length > 0 ? $" ({r.Zone})" : "");
+        sb.AppendLine(markdown ? $"## {title}" : $"=== {title} ===");
+        sb.AppendLine(Head(p));
+        sb.AppendLine();
+        sb.AppendLine(B(L.T("What happened", "Was passiert ist")));
+        foreach (var m in p.Moments)
+        {
+            if (m.Kind == MomentKind.Hp && !hpSteps || m.Kind == MomentKind.Start) continue;
+            var mark = m.Kind switch
+            {
+                MomentKind.Death => "† ",
+                MomentKind.Wipe => "☠ ",
+                MomentKind.Mechanic => "⚠ ",
+                MomentKind.Kill => "✔ ",
+                MomentKind.Hp => "· ",
+                _ => "■ ",
+            };
+            var detail = m.Kind switch
+            {
+                MomentKind.Death => " – " + DeathLine.Label(m.DeathKind),
+                MomentKind.Mechanic when m.Detail is { } d => $" ({d})",
+                MomentKind.Wipe when m.Detail is { } d => $": {d}",
+                _ => "",
+            };
+            sb.AppendLine($"{T(m.Ms)} {mark}{m.Text}{detail}");
+        }
+        sb.AppendLine();
+        sb.AppendLine(B(L.T("Players", "Spieler")) + " " + L.T("(DPS while alive · boss HP · active · deaths)", "(DPS solange am Leben · Boss-HP · aktiv · Tode)"));
+        foreach (var m in p.Members)
+            sb.AppendLine($"{m.Name} ({ClassInfo.Name(m.Class)}) {Fmt.Compact(m.Dps)}/s" +
+                          (m.Class == 17 && m.Hps > 0 ? $" · HPS {Fmt.Compact(m.Hps)}" : "") +
+                          (double.IsNaN(m.BossShare) ? "" : $" · {Fmt.Pct(m.BossShare)}") +
+                          $" · {Fmt.Pct(m.Active)}" +
+                          (m.Deaths > 0 ? " · " + (m.Deaths == 1 ? L.T("1 death", "1 Tod") : L.T($"{m.Deaths} deaths", $"{m.Deaths} Tode")) +
+                                          (m.OwnDeaths != m.Deaths ? L.T($" ({m.OwnDeaths} own)", $" ({m.OwnDeaths} eigene)") : "") : ""));
+        return sb.ToString().TrimEnd();
+    }
+
+    /// <summary>"20:38 · 1:28 · wipe, 79.9 % HP left · 15 deaths, 6 own".</summary>
+    public static string Head(PullInfo p)
+    {
+        var when = DateTimeOffset.FromUnixTimeMilliseconds(p.StartMs).ToLocalTime().ToString("HH:mm", L.Culture);
+        var deaths = p.DeathList.Count == 0 ? L.T("no death", "kein Tod")
+            : (p.DeathList.Count == 1 ? L.T("1 death", "1 Tod") : L.T($"{p.DeathList.Count} deaths", $"{p.DeathList.Count} Tode")) +
+              L.T($", {p.OwnDeaths} own", $", {p.OwnDeaths} eigene");
+        return $"{when} · {Fmt.Duration(p.DurationMs)} · {p.ResultText} · {deaths}";
+    }
+
     /// <summary>The most own deaths first, then the most deaths.</summary>
     public static IEnumerable<MemberReport> Ordered(RaidReport r) =>
         r.Members.OrderByDescending(m => m.Deaths).ThenByDescending(m => m.AllDeaths).ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase);

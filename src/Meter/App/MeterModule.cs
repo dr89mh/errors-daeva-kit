@@ -69,7 +69,7 @@ internal sealed class MeterModule : IKitModule, IKitCollector
         ?
         [
             new(r.Meter.Visible ? L.T("Hide meter", "Meter ausblenden") : L.T("Show meter", "Meter zeigen"), r.ToggleMeter),
-            new(L.T("Raid analysis", "Raid-Auswertung"), () => r.OpenAnalysis(0)),
+            new(L.T("Raid analysis", "Raid-Auswertung"), () => r.OpenAnalysis(AnalysisCanvas.PullsTab)),
             new(L.T("History & bests", "Verlauf & Bestzeiten"), () => r.OpenAnalysis(3)),
         ]
         : [];
@@ -283,7 +283,7 @@ internal sealed class MeterModule : IKitModule, IKitCollector
             if (_testShot is null || _host.ReplayName is null || !_host.ReplayFinished) return;
             if (_shotState++ == 0)
             {
-                OpenAnalysis(0);
+                OpenAnalysis(AnalysisCanvas.PullsTab);
                 return;
             }
             if (_shotState < 8) return; // let it paint
@@ -509,7 +509,8 @@ internal sealed class MeterModule : IKitModule, IKitCollector
             }));
             items.Add(Item(L.T("Copy summary", "Zusammenfassung kopieren"), CopySummary));
             items.Add(new ToolStripSeparator());
-            items.Add(Item(L.T("Raid analysis (strengths and weaknesses) …", "Raid-Auswertung (Stärken und Schwächen) …"), () => OpenAnalysis(0)));
+            items.Add(Item(L.T("Raid analysis (pull by pull, strengths and weaknesses) …", "Raid-Auswertung (Pull für Pull, Stärken und Schwächen) …"),
+                () => OpenAnalysis(AnalysisCanvas.PullsTab)));
             items.Add(Item(L.T("History and personal bests …", "Verlauf und Bestzeiten …"), () => OpenAnalysis(3)));
             items.Add(new ToolStripSeparator());
             items.Add(Item("Lock in place (no moving or resizing)", ToggleLock, _settings.Locked));

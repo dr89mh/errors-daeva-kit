@@ -4,7 +4,8 @@ A module of the [Errors Daeva Kit](../../README.md).
 
 A damage meter overlay for Aion 2, in the style of NotMeter and A2Tools: damage, **buffs**, **debuffs**, healing and
 damage taken per player, the **boss HP with an estimated time to kill**, and a click on a player opens their **skill,
-rotation, buff, debuff and death details**. After the raid, the **raid analysis** shows every member's strengths and weaknesses. It only
+rotation, buff, debuff and death details**. After the raid, the **raid analysis** goes through every pull second by second
+(boss HP, who died to what, the mechanics) and then sums up every member's strengths and weaknesses. It only
 reads the network traffic of Aion 2 (Npcap, like Wireshark) and changes nothing in the game. It goes online only to
 fetch the new packet table from GitHub after a game patch (off when the kit's automatic updates are off) and to load
 the skill icons from NCSOFT's official game data server (can be switched off).
@@ -20,6 +21,8 @@ the skill icons from NCSOFT's official game data server (can be switched off).
 ![Rotation of a player](details-rotation.png)
 
 ![The last seconds before a death](details-deaths.png)
+
+![Raid analysis: one pull second by second](analysis-pulls.png)
 
 ![Raid analysis: strengths and weaknesses of every member](analysis.png)
 
@@ -99,10 +102,26 @@ the skill icons from NCSOFT's official game data server (can be switched off).
 - **Dungeon runs:** in a dungeon a bar under the header shows the run time, bosses killed (x of y), wipes and your
   best run there. Boss kills and runs are kept in a history; a new personal best shows a notification, and the boss
   bar shows the best kill time of that boss.
-- **Raid analysis** (menu → *Raid analysis (strengths and weaknesses) …*, or *Raid analysis* on the meter's card in
-  the kit window): for the current session (*This session*) or a recording (*Open recording …*, e.g. of the
-  [raid announcer](../ansager/README.md); the file dialog starts in its recordings folder), per boss or all bosses
-  together:
+- **Raid analysis** (menu → *Raid analysis (pull by pull, strengths and weaknesses) …*, or *Raid analysis* on the
+  meter's card in the kit window): for the current session (*This session*) or a recording (*Open recording …*, e.g.
+  of the [raid announcer](../ansager/README.md); the file dialog starts in its recordings folder), per boss or all
+  bosses together. First every pull on its own, then the summary of all of them:
+  - *Pull by pull*, like the fight pages of log sites: a chip per pull (number, deaths, kill time or boss HP left, a
+    bar of the progress; ← → or a click to switch, a click on a bar of the *Group* tab opens that pull). For the pull:
+    - a **timeline** of the boss HP with the party's damage per 5 s behind it, the wipe in red, and below it every
+      death (in the player's class colour, faded when it was a wipe or a group mechanic) and every boss mechanic
+      that hit someone (orange: one can dodge it, yellow: the group has to solve it, blue: the tank). Hovering shows
+      the moment: time, boss HP, the party's damage, how many were dead, and the marks under the mouse;
+    - a **lane per player** on the same time axis: busy (a key pressed), idle, dead, ✕ the deaths, ▼ hits by
+      mechanics one can dodge; on the right the DPS while alive, HPS (healers), the part of the boss's max HP (green
+      from 5 %, enough for loot), active time and deaths (own ones in brackets);
+    - **What happened**, line by line: the boss every 10 % (with the party's damage), the mechanics and whom they hit,
+      every death with its cause, whose fault it was and what hit the player before ("before: Tornado 6,964 (9.1 s),
+      Tornado 43.9k (0.0 s) · healed 13.7k in the last 5 s"), the wipe as one line, the kill or the HP left. A click
+      on a death opens the full recap (every hit and heal of the last seconds with the HP after it), a click on the
+      wipe lists everyone who died in it;
+    - the **mechanics of the pull**: how often each came, how many died to it and who was hit how often;
+    - *Copy pull for Discord* copies the pull as text.
   - *Members*: every member with DPS rank, active time, own deaths, mechanic hits, crit, back attacks and up to four
     strengths and weaknesses with a tip, e.g. "Damage 18 % below the class average → compare the rotation tab with a
     stronger player of the class", "Died 5× to Stomp and spikes → dodge or block", "Sprint Mantra often down (69 %
@@ -121,7 +140,8 @@ the skill icons from NCSOFT's official game data server (can be switched off).
     *own mistake*: a mechanic one can dodge; *individual*: another attack (still the player's own death, the game data
     only knows it as "Attack #…"); *tank hit*; *group mechanic* and *died in a wipe* are not counted. A click on a card
     copies it for Discord.
-  - *Group*: the boss HP left after every pull (the progress of the evening) and every member's DPS per pull.
+  - *Group*: the boss HP left after every pull (the progress of the evening; a click on a pull opens it) and every
+    member's DPS per pull.
   - *History & bests*: best kill per boss, your best DPS and the last boss fights.
   - **Copy for Discord** (short Markdown text), **Copy deaths** (every member's card as text) and **Save as HTML**
     (one page to share, with the death cards).
@@ -175,7 +195,7 @@ right of the meter are: menu, new fight, lock, hide. Locked, the meter stays whe
 tabs, players and buttons still work.
 
 In the menu: *Show meter* / *Hide meter*, *New fight*, *Clear all fights*, *Copy summary* (the top 12 rows of the tab
-as text), *Raid analysis (strengths and weaknesses) …*, *History and personal bests …*, *Lock in place (no moving
+as text), *Raid analysis (pull by pull, strengths and weaknesses) …*, *History and personal bests …*, *Lock in place (no moving
 or resizing)*, *Click-through (clicks go to the game)*, *Opacity* (100 % to 40 %), *Text size* (80 % to 150 %), *Fight ends after* (4 to 30 s without a hit, 8 s by
 default), *Boss bar (HP and time to kill)*, *Enrage bar (kill in time? Ludra: 10 min)*, *Time to kill from the DPS
 of*, *Boss fights: % of the boss's max HP (loot needs 5 %)*, *Current DPS (last 5 s, light blue)*, *Streamer mode (no
@@ -233,15 +253,18 @@ DaevaKit meter report <file.pcapng …> [--skills] [--buffs] [--ttk] [--deaths] 
                                        --deaths the last seconds before every death, --from a meter switched
                                        on that late (with what the kit keeps; --cold without)
 DaevaKit meter analysis <file.pcapng …> [--boss name] [--markdown] [--html file] [--images folder]
-                        [--pulls] [--anonymous]
-                                       raid analysis: strengths and weaknesses of every member
+                        [--pulls] [--story] [--pull N] [--anonymous]
+                                       raid analysis: every pull, strengths and weaknesses of every member
 DaevaKit meter preview <file.pcapng> [--fight N] [--player name] [--buffer name] [--at seconds]
                        [--out folder] [--anonymous]
                                        meter and details as PNG images
 ```
 
 - `report --min 20`: fights shorter than this many seconds are left out (boss fights are always shown).
-- `analysis --images folder`: the four tabs of the analysis window as PNG; `--pulls`: one line per pull.
+- `analysis --images folder`: the tabs of the analysis window as PNG (`--pull N`: the pull to show, else the one that
+  got furthest); `--pulls`: one line per pull; `--story`: every pull as in *What happened*. `--html`: every pull as a
+  section to open (timeline, lanes, what happened with the recaps, mechanics; hover the marks for details), then the
+  summary.
 - `preview --at seconds`: stops the replay that many seconds into the fight, to show a running fight with the boss bar;
   `--out`: the output folder (default: a `vorschau` folder next to the recording).
 - `--anonymous`: made-up names, as in streamer mode.
@@ -260,7 +283,7 @@ the shared core in `src/Core`, which started as the core of the cube radar ([tec
 | `src/Meter/opcodes.json` | the packet ids above; the meter loads newer versions from GitHub (`src/Meter/App/OpcodeUpdate.cs`) |
 | `src/Meter/App/MeterModule.cs` | the meter as a kit module: start and stop, hotkeys, menu, card buttons |
 | `src/Meter/Meter/RaidAnalysis.cs` | the raid analysis: strengths and weaknesses, deaths by cause, pulls |
-| `src/Meter/App/AnalysisForm.cs`, `src/Meter/App/RaidText.cs`, `src/Meter/App/RaidHtml.cs` | the analysis window, as Discord text and as HTML page |
+| `src/Meter/App/AnalysisForm.cs`, `src/Meter/App/AnalysisCanvas.Pulls.cs`, `src/Meter/App/RaidText.cs`, `src/Meter/App/RaidHtml.cs` | the analysis window (the pull by pull tab on its own), as Discord text and as HTML page |
 | `src/Meter/App/History.cs` | boss kills and dungeon runs, personal bests (`%APPDATA%\DpsMeter\history`) |
 | `src/Meter/Meter/Buffs.cs` | buff and debuff intervals, uptime |
 | `src/Meter/Meter/Entities.cs` | players, summons and effects and who they belong to |

@@ -66,9 +66,92 @@ public sealed record MemberReport(string Name, int Class, bool Self, int Pulls, 
 }
 
 /// <summary>One pull: when, how long, the boss HP left (0: kill), and every member's damage per second while alive (by
-/// the shown name).</summary>
+/// the shown name). The rest tells the pull second by second for the pull view.</summary>
 public sealed record PullInfo(int N, string Boss, long StartMs, long DurationMs, bool Kill, double HpLeft, int Deaths,
-    IReadOnlyDictionary<string, double> Dps);
+    IReadOnlyDictionary<string, double> Dps)
+{
+    /// <summary>Length of the timeline: the fight, or longer when the last deaths came after the last hit.</summary>
+    public long TimelineMs { get; init; }
+
+    /// <summary>Boss HP left at the end of every second (0..1, from the damage on it); empty: unknown.</summary>
+    public IReadOnlyList<double> Hp { get; init; } = [];
+
+    /// <summary>Damage of the whole party in every second.</summary>
+    public IReadOnlyList<long> RaidDamage { get; init; } = [];
+
+    /// <summary>Milliseconds into the pull from which the deaths are the wipe's (-1: no wipe).</summary>
+    public int WipeMs { get; init; } = -1;
+
+    public IReadOnlyList<PullMember> Members { get; init; } = [];
+
+    /// <summary>Every death of the pull in order.</summary>
+    public IReadOnlyList<PullDeath> DeathList { get; init; } = [];
+
+    /// <summary>Known boss mechanics (and attacks that killed someone), one entry per wave.</summary>
+    public IReadOnlyList<PullWave> Waves { get; init; } = [];
+
+    /// <summary>What happened, in order: the pull told in lines.</summary>
+    public IReadOnlyList<PullMoment> Moments { get; init; } = [];
+
+    public int OwnDeaths => DeathList.Count(d => d.Counts);
+
+    /// <summary>"kill", "wipe, 79.9 % HP left", "79.9 % HP left".</summary>
+    public string ResultText => Kill ? L.T("kill", "Kill")
+        : (WipeMs >= 0 ? L.T("wipe, ", "Wipe, ") : "") + L.T($"{Fmt.Pct(HpLeft)} HP left", $"{Fmt.Pct(HpLeft)} HP übrig");
+
+    /// <summary>Boss HP left at a moment of the pull (NaN: unknown).</summary>
+    public double HpAt(double ms)
+    {
+        if (Hp.Count == 0) return double.NaN;
+        var s = (int)Math.Floor(ms / 1000.0);
+        if (s < 0) return 1;
+        if (s >= Hp.Count) return Hp[^1];
+        // within the second: from the value before to the one at its end
+        var before = s == 0 ? 1 : Hp[s - 1];
+        return before + (Hp[s] - before) * (ms / 1000.0 - s);
+    }
+
+    /// <summary>Damage per second of the party over the <paramref name="window"/> seconds up to <paramref name="second"/>.</summary>
+    public double RaidDps(int second, int window = 5)
+    {
+        long sum = 0;
+        var n = 0;
+        for (var s = Math.Max(0, second - window + 1); s <= second && s < RaidDamage.Count; s++, n++) sum += RaidDamage[s];
+        return n > 0 ? sum / (double)n : 0;
+    }
+}
+
+/// <summary>One player in one pull. <see cref="Dps"/>: damage per second while alive; <see cref="BossShare"/>: part of
+/// the boss's max HP (NaN: no boss HP known); <see cref="MechanicHits"/>: hits by mechanics one can dodge before a wipe.</summary>
+public sealed record PullMember(string Name, int Class, bool Self, long Damage, double Dps, double Hps, double BossShare,
+    double Active, int Deaths, int OwnDeaths, int MechanicHits)
+{
+    /// <summary>Per second of the pull: dead (until the next own action), and a key pressed.</summary>
+    public IReadOnlyList<bool> Dead { get; init; } = [];
+    public IReadOnlyList<bool> Acting { get; init; } = [];
+
+    /// <summary>Every hit by a mechanic one can dodge (a few seconds of the same mechanic are one): when and which.</summary>
+    public IReadOnlyList<(int Ms, string Mechanic)> MechanicMs { get; init; } = [];
+}
+
+/// <summary>A death in a pull: when, who, by what and whose fault, with the hits and heals of the seconds before it
+/// (oldest first).</summary>
+public sealed record PullDeath(int Ms, string Name, int Class, string Cause, uint Skill, DeathKind Kind, string Source,
+    long KillingBlow, long MaxHp, string? Tip, IReadOnlyList<RecapRow> Recap)
+{
+    public bool Counts => Kind is not (DeathKind.Group or DeathKind.Wipe);
+}
+
+/// <summary>A boss mechanic (or an attack that killed) in a pull: the hits of it on players within a few seconds.</summary>
+public sealed record PullWave(int Ms, int EndMs, string Name, uint Skill, MechanicKind Kind, bool Known, IReadOnlyList<string> Hit,
+    IReadOnlyList<string> Killed, long Damage);
+
+public enum MomentKind { Start, Hp, Mechanic, Death, Wipe, Kill, End }
+
+/// <summary>A line of "what happened": <see cref="Death"/> is the index in <see cref="PullInfo.DeathList"/> (-1: none),
+/// <see cref="Class"/> the class of the player it is about (0: none).</summary>
+public sealed record PullMoment(int Ms, MomentKind Kind, string Text, string? Detail = null, int Class = 0, int Death = -1,
+    DeathKind DeathKind = DeathKind.Individual, MechanicKind Mechanic = MechanicKind.Other);
 
 /// <summary>The analysis of several pulls (a raid evening, one boss, or a dungeon run).</summary>
 public sealed record RaidReport(string Title, string Zone, int Pulls, int Kills, double BestHpLeft, long FightMs,
@@ -96,6 +179,22 @@ public static class RaidAnalysis
     /// <summary>Hits of the same mechanic on the same player within this time are one hit (ticks, several waves).</summary>
     private const int SameHitMs = 3_000;
 
+    /// <summary>Hits of the same mechanic with gaps up to this are one wave of it.</summary>
+    private const int WaveGapMs = 3_000;
+
+    /// <summary>A pull while it is analysed: what the pull view needs later, when the shown names are fixed.</summary>
+    private sealed class PullAcc(Fight f, bool kill, double left, int wipeAt, Enemy? boss, Dictionary<string, double> dps)
+    {
+        public readonly Fight F = f;
+        public readonly bool Kill = kill;
+        public readonly double Left = left;
+        public readonly int WipeAt = wipeAt;
+        public readonly Enemy? Boss = boss;
+        public readonly Dictionary<string, double> Dps = dps;
+        /// <summary>Cause and whose fault of every death of a counted member.</summary>
+        public readonly Dictionary<DeathRecord, (string Cause, DeathKind Kind, string? Tip)> Why = new();
+    }
+
     private sealed class Acc(string name, int cls, bool self)
     {
         public string Name { get; } = name;
@@ -120,7 +219,7 @@ public static class RaidAnalysis
         var causes = new Dictionary<string, (uint Skill, int N, HashSet<string> Who, MechanicKind Kind, string? Tip)>();
         var kills = 0;
         var wipeDeaths = 0;
-        var pullRows = new List<(Fight F, bool Kill, double Left, Dictionary<string, double> Dps)>();
+        var pullRows = new List<PullAcc>();
         var best = 1.0;
         long total = 0;
         foreach (var f in pulls)
@@ -136,7 +235,8 @@ public static class RaidAnalysis
             var party = f.Players.Values.Sum(c => c.Damage);
             var wipeAt = killed ? int.MaxValue : WipeMoment(f);
             var pullDps = new Dictionary<string, double>();
-            pullRows.Add((f, killed, left, pullDps));
+            var acc = new PullAcc(f, killed, left, wipeAt, bossEnemy, pullDps);
+            pullRows.Add(acc);
             var pullNo = pullRows.Count; // as in the pull list (1, 2, …)
             foreach (var c in f.Players.Values)
             {
@@ -183,6 +283,7 @@ public static class RaidAnalysis
                             _ => DeathKind.Individual,
                         };
                     m.DeathList.Add((pullNo, label, d.Skill, why, mech?.Tip));
+                    acc.Why[d] = (label, why, mech?.Tip);
                     // the group's deaths: in a wipe, or by a mechanic the group failed
                     if (d.FightMs >= wipeAt || kind == MechanicKind.Group)
                     {
@@ -380,9 +481,213 @@ public static class RaidAnalysis
             notes.Add(L.T($"{g.Name}: {g.Deaths} deaths – the whole group has to solve this one", $"{g.Name}: {g.Deaths} Tode – das muss die ganze Gruppe lösen") +
                       (g.Tip is { } tip ? $" ({tip})" : ""));
         var shown = list.ToDictionary(m => m.Name, m => engine.Display(m.Name, m.Class, m.Self));
-        var pullList = pullRows.Select((p, i) => new PullInfo(i + 1, BossName(p.F), p.F.StartMs, p.F.DurationMs(0), p.Kill, p.Left,
-            p.F.DeathLog.Count, p.Dps.ToDictionary(kv => shown.GetValueOrDefault(kv.Key, kv.Key), kv => kv.Value))).ToList();
+        var pullList = pullRows.Select((p, i) => PullOf(engine, p, i + 1, shown)).ToList();
         return new RaidReport(title, zone, pulls.Count, kills, best, total, reports, causeRows, bosses, notes, wipeDeaths) { PullList = pullList };
+    }
+
+    // ----- one pull ----------------------------------------------------------------------------------------------------
+
+    /// <summary>A pull second by second: boss HP, the party's damage, who was alive and busy, the deaths with what came
+    /// before them, the mechanics, and all of it as lines of "what happened".</summary>
+    private static PullInfo PullOf(MeterEngine engine, PullAcc p, int n, Dictionary<string, string> shown)
+    {
+        var f = p.F;
+        var data = engine.Data;
+        var duration = f.DurationMs(0);
+        // the last deaths can come after the last hit that ends the fight
+        var span = Math.Max(duration, f.DeathLog.Select(d => (long)d.FightMs + 1_000).DefaultIfEmpty(0).Max());
+        var seconds = Math.Max(1, (int)Math.Ceiling(span / 1000.0));
+        string Name(Combatant c)
+        {
+            var real = engine.RealNameOf(c);
+            return shown.TryGetValue(real, out var s) ? s : engine.Display(real, engine.ClassOfPlayer(c), c.IsSelf);
+        }
+
+        // boss HP from the damage on it (a wiped boss is back at full HP in the game, the damage tells how far it got)
+        var hp = new List<double>();
+        if (p.Boss is { MaxHp: > 0 } boss)
+        {
+            long sum = 0;
+            var died = p.Kill && boss.DiedMs > f.StartMs ? (int)((boss.DiedMs - f.StartMs) / 1000) : int.MaxValue;
+            for (var s = 0; s < seconds; s++)
+            {
+                if (s < boss.PerSecond.Count) sum += boss.PerSecond[s];
+                hp.Add(s >= died ? 0 : Math.Clamp(1 - sum / (double)boss.MaxHp, 0, 1));
+            }
+            if (p.Kill && hp.Count > 0) hp[^1] = 0;
+        }
+        var raid = new long[seconds];
+        foreach (var c in f.Players.Values)
+        {
+            var series = c.PerSecond[0];
+            for (var s = 0; s < seconds && s < series.Count; s++) raid[s] += series[s];
+        }
+
+        // hits by mechanics one can dodge, one per mechanic and player within a few seconds
+        var dodge = new Dictionary<uint, List<(int Ms, string Mechanic)>>();
+        var lastHit = new Dictionary<(uint, string), int>();
+        foreach (var h in f.TakenLog)
+        {
+            if (data.Mechanic(h.Skill) is not { Avoidable: true } mech) continue;
+            if (lastHit.TryGetValue((h.Victim, mech.Name), out var at) && h.Ms - at < SameHitMs) continue;
+            lastHit[(h.Victim, mech.Name)] = h.Ms;
+            if (!dodge.TryGetValue(h.Victim, out var hits)) dodge[h.Victim] = hits = new();
+            hits.Add((h.Ms, mech.Name));
+        }
+
+        var members = new List<PullMember>();
+        foreach (var c in f.Players.Values)
+        {
+            if (c.Damage <= 0 && c.Healing <= 0 && c.Casts.Count == 0) continue;
+            var deaths = f.DeathLog.Where(d => d.Entity == c.Entity).ToList();
+            var (alive, active) = Activity(c, deaths, duration);
+            var (dead, acting, _) = Timeline(c, deaths, (long)seconds * 1000);
+            var aliveS = alive / 1000.0;
+            var share = p.Boss is { MaxHp: > 0 } b ? c.OnEnemy.GetValueOrDefault(b.Entity) / (double)b.MaxHp : double.NaN;
+            var hits = dodge.GetValueOrDefault(c.Entity) ?? [];
+            members.Add(new PullMember(Name(c), engine.ClassOfPlayer(c), c.IsSelf, c.Damage, aliveS > 0 ? c.Damage / aliveS : 0,
+                aliveS > 0 ? c.Healing / aliveS : 0, share, alive > 0 ? Math.Clamp(active / (double)alive, 0, 1) : 0, deaths.Count,
+                deaths.Count(d => p.Why.TryGetValue(d, out var w) && w.Kind is not (DeathKind.Group or DeathKind.Wipe)),
+                hits.Count(x => x.Ms < p.WipeAt))
+            {
+                Dead = dead, Acting = acting, MechanicMs = hits,
+            });
+        }
+        members.Sort((a, b) => b.Damage.CompareTo(a.Damage));
+
+        var deathList = new List<PullDeath>();
+        foreach (var d in f.DeathLog)
+        {
+            if (!p.Why.TryGetValue(d, out var why) || f.Find(d.Entity) is not { } who) continue;
+            var view = engine.DeathRecap(f, d);
+            deathList.Add(new PullDeath(d.FightMs, Name(who), engine.ClassOfPlayer(who), why.Cause, d.Skill, why.Kind, view.Source,
+                d.KillingBlow, d.MaxHp, why.Tip, view.Lines));
+        }
+
+        var waves = Waves(engine, f, p, deathList, Name);
+        var info = new PullInfo(n, BossName(f), f.StartMs, duration, p.Kill, p.Left, f.DeathLog.Count,
+            p.Dps.ToDictionary(kv => shown.GetValueOrDefault(kv.Key, kv.Key), kv => kv.Value))
+        {
+            TimelineMs = (long)seconds * 1000,
+            Hp = hp,
+            RaidDamage = raid,
+            WipeMs = p.WipeAt == int.MaxValue ? -1 : p.WipeAt,
+            Members = members,
+            DeathList = deathList,
+            Waves = waves,
+        };
+        return info with { Moments = Moments(info, p.Boss is { Dead: true } ? (int)Math.Max(0, p.Boss.DiedMs - f.StartMs) : -1) };
+    }
+
+    /// <summary>The hits of a boss's skills on players grouped into waves (gaps of up to a few seconds). Kept are the
+    /// known mechanics, and any other attack that killed someone.</summary>
+    private static List<PullWave> Waves(MeterEngine engine, Fight f, PullAcc p, List<PullDeath> deaths, Func<Combatant, string> name)
+    {
+        var data = engine.Data;
+        var done = new List<(int Start, int End, string Name, uint Skill, Mechanic? Mech, List<string> Hit, long Damage)>();
+        var open = new Dictionary<string, (int Start, int End, string Name, uint Skill, Mechanic? Mech, List<string> Hit, long Damage)>();
+        foreach (var h in f.TakenLog)
+        {
+            if (f.Find(h.Victim) is not { } victim) continue;
+            var label = engine.SkillLabel(h.Skill, false, Mode.Taken);
+            var who = name(victim);
+            if (open.TryGetValue(label, out var w) && h.Ms - w.End <= WaveGapMs)
+            {
+                if (!w.Hit.Contains(who)) w.Hit.Add(who);
+                open[label] = w with { End = h.Ms, Damage = w.Damage + h.Amount };
+                continue;
+            }
+            if (open.Remove(label, out var closed)) done.Add(closed);
+            open[label] = (h.Ms, h.Ms, label, h.Skill, data.Mechanic(h.Skill), [who], h.Amount);
+        }
+        done.AddRange(open.Values);
+        var waves = new List<PullWave>();
+        foreach (var w in done.OrderBy(w => w.Start))
+        {
+            var killed = deaths.Where(d => d.Cause == w.Name && d.Ms >= w.Start - 500 && d.Ms <= w.End + 1_500).Select(d => d.Name)
+                .Distinct().ToList();
+            if (w.Mech is null && killed.Count == 0) continue;
+            waves.Add(new PullWave(w.Start, w.End, w.Name, w.Skill, w.Mech?.Kind ?? MechanicKind.Other, w.Mech is not null, w.Hit, killed,
+                w.Damage));
+        }
+        return waves;
+    }
+
+    /// <summary>The pull told in lines: the start, the boss every 10 % of its HP, the mechanics that hit someone, every
+    /// death (a wipe as one line), and the end. <paramref name="diedMs"/>: when the boss died (-1: it did not).</summary>
+    private static List<PullMoment> Moments(PullInfo p, int diedMs)
+    {
+        var list = new List<PullMoment>();
+        var players = p.Members.Count;
+        list.Add(new PullMoment(0, MomentKind.Start, L.T($"Pull {p.N}: {players} players on {p.Boss}", $"Pull {p.N}: {players} Spieler gegen {p.Boss}")));
+        // the boss every 10 % (from the curve, with the party's damage at that moment)
+        if (p.Hp.Count > 0)
+        {
+            var step = 9;
+            for (var s = 0; s < p.Hp.Count && step >= 1; s++)
+            {
+                if (p.Hp[s] > step / 10.0) continue;
+                // more than one step in a second (a kill at the end): only the last one
+                while (step >= 1 && p.Hp[s] <= (step - 1) / 10.0) step--;
+                if (step < 1 || p.Kill && p.Hp[s] <= 0) break;
+                list.Add(new PullMoment(s * 1000, MomentKind.Hp, L.T($"Boss at {step * 10} %", $"Boss bei {step * 10} %"),
+                    L.T($"party {Fmt.Compact(p.RaidDps(s, 10))}/s over the last 10 s", $"Gruppe {Fmt.Compact(p.RaidDps(s, 10))}/s in den letzten 10 s")));
+                step--;
+            }
+        }
+        // mechanics: the ones one can dodge or the group must solve, the others only when they killed
+        foreach (var w in p.Waves.Where(w => w.Known))
+        {
+            if (w.Kind is not (MechanicKind.Avoidable or MechanicKind.Group) && w.Killed.Count == 0) continue;
+            var hit = w.Hit.Count <= 4 ? string.Join(", ", w.Hit) : L.T($"{w.Hit.Count} players", $"{w.Hit.Count} Spieler");
+            var text = L.T($"{w.Name} hit {hit}", $"{w.Name} traf {hit}");
+            if (w.Killed.Count > 0) text += L.T($" – {w.Killed.Count} died", $" – {w.Killed.Count} tot");
+            var detail = w.Hit.Count > 4 ? string.Join(", ", w.Hit) : null;
+            list.Add(new PullMoment(w.Ms, MomentKind.Mechanic, text, detail, Mechanic: w.Kind));
+        }
+        // deaths: each on its own, the wipe as one line
+        var wipe = new List<PullDeath>();
+        var firstWipe = -1;
+        for (var i = 0; i < p.DeathList.Count; i++)
+        {
+            var d = p.DeathList[i];
+            if (d.Kind == DeathKind.Wipe)
+            {
+                if (wipe.Count == 0) firstWipe = i;
+                wipe.Add(d);
+                continue;
+            }
+            var blow = d.KillingBlow > 0 ? " " + Fmt.Compact(d.KillingBlow) : "";
+            list.Add(new PullMoment(d.Ms, MomentKind.Death, L.T($"{d.Name} died: {d.Cause}{blow}", $"{d.Name} gestorben: {d.Cause}{blow}"),
+                DeathLine.Label(d.Kind) + (Before(d) is { Length: > 0 } before ? "  ·  " + before : ""), d.Class, i, d.Kind));
+        }
+        if (wipe.Count > 0)
+        {
+            var causes = string.Join(", ", wipe.GroupBy(d => d.Cause).OrderByDescending(g => g.Count())
+                .Select(g => g.Count() > 1 ? $"{g.Key} {g.Count()}×" : g.Key));
+            var names = string.Join(", ", wipe.Select(d => d.Name).Distinct());
+            list.Add(new PullMoment(wipe[0].Ms, MomentKind.Wipe,
+                L.T($"Wipe: {wipe.Count} deaths in {Fmt.Duration(wipe[^1].Ms - wipe[0].Ms + 999)} ({causes})",
+                    $"Wipe: {wipe.Count} Tode in {Fmt.Duration(wipe[^1].Ms - wipe[0].Ms + 999)} ({causes})"),
+                names, Death: firstWipe, DeathKind: DeathKind.Wipe));
+        }
+        var end = (int)p.DurationMs;
+        list.Add(p.Kill
+            ? new PullMoment(diedMs >= 0 ? diedMs : end, MomentKind.Kill, L.T($"Boss dead after {Fmt.Duration(p.DurationMs)}", $"Boss tot nach {Fmt.Duration(p.DurationMs)}"))
+            : new PullMoment(end, MomentKind.End, L.T($"Pull over: {Fmt.Pct(p.HpLeft)} boss HP left", $"Pull vorbei: {Fmt.Pct(p.HpLeft)} Boss-HP übrig")));
+        return list.OrderBy(m => m.Ms).ThenBy(m => m.Kind is MomentKind.Kill or MomentKind.End).ThenBy(m => m.Kind).ToList();
+    }
+
+    /// <summary>What hit the player in the last seconds: "before: Tornado 45.2k (2.1 s), Attack #220 30.0k (0.9 s)", and the
+    /// healing in the last five seconds.</summary>
+    public static string Before(PullDeath d)
+    {
+        var hits = d.Recap.Where(r => !r.Heal && r.Amount > 0 && r.BeforeMs > 0).ToList();
+        var last = hits.TakeLast(3).Select(r => $"{r.Name} {Fmt.Compact(r.Amount)} ({(r.BeforeMs / 1000.0).ToString("0.0", L.Culture)} s)").ToList();
+        var healed = d.Recap.Where(r => r.Heal && r.BeforeMs <= 5_000).Sum(r => r.Amount);
+        var text = last.Count > 0 ? L.T("before: ", "davor: ") + string.Join(", ", last) : "";
+        if (healed > 0) text += (text.Length > 0 ? "  ·  " : "") + L.T($"healed {Fmt.Compact(healed)} in the last 5 s", $"{Fmt.Compact(healed)} geheilt in den letzten 5 s");
+        return text;
     }
 
     /// <summary>A boss pull: finished, at least <see cref="MinPullMs"/> long, two players or more, and the boss took damage

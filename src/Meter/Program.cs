@@ -76,7 +76,8 @@ internal static class Program
                                                         --buffs buffs and debuffs, --ttk time to kill against the kill,
                                                         --deaths the last seconds before every death
               DaevaKit meter analysis <file.pcapng …> [--boss name] [--markdown] [--html file] [--images folder]
-                                [--pulls] [--anonymous] raid analysis: strengths and weaknesses of every member
+                                [--pulls] [--story] [--pull N] [--anonymous]
+                                                        raid analysis: every pull, strengths and weaknesses of every member
               DaevaKit meter preview <file.pcapng> [--fight N] [--player name] [--buffer name] [--at seconds]
                                            [--out folder] [--anonymous]   meter and details as PNG images
             Hotkeys: Ctrl+Alt+D show/hide, Ctrl+Alt+N new fight, Ctrl+Alt+L click-through (clicks go to the game)

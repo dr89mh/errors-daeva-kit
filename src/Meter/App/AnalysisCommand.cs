@@ -3,8 +3,11 @@ using DpsMeter.Meter;
 
 namespace DpsMeter.App;
 
-/// <summary><c>DpsMeter auswertung &lt;file.pcapng …&gt; [--boss name] [--anonym] [--html file] [--markdown]</c>: strengths
-/// and weaknesses of every raid member over the boss pulls of the recordings (one block per boss).</summary>
+/// <summary><c>DpsMeter analysis &lt;file.pcapng …&gt; [--boss name] [--anonymous] [--html file] [--markdown]</c>: strengths
+/// and weaknesses of every raid member over the boss pulls of the recordings (one block per boss). <c>--pulls</c>: a line
+/// per pull, <c>--story</c>: every pull told as in the pull view. <c>--images folder</c>: the tabs as PNG (<c>--pull N</c>
+/// the pull to show, else the one that got furthest; <c>--open 2,5</c> opens those deaths; <c>--hover 0.6,3</c> the
+/// hover box at 60 % of the pull on lane 3; <c>--tall</c> a long image of the pull tab).</summary>
 public static class AnalysisCommand
 {
     public static int Run(string[] args, TextWriter w)
@@ -18,6 +21,8 @@ public static class AnalysisCommand
             if (args[i] == "--boss" && i + 1 < args.Length) boss = args[++i];
             else if (args[i] is "--anonym" or "--anonymous") anonymous = true;
             else if (args[i] == "--markdown") markdown = true;
+            else if (args[i] is "--story" or "--pulls" or "--tall") { }
+            else if (args[i] is "--pull" or "--open" or "--hover" && i + 1 < args.Length) i++;
             else if (args[i] == "--html" && i + 1 < args.Length) html = args[++i];
             else if (args[i] is "--bilder" or "--images" && i + 1 < args.Length) images = args[++i];
             else files.Add(args[i]);
@@ -48,6 +53,12 @@ public static class AnalysisCommand
                     w.WriteLine($"  pull {p.N} {DateTimeOffset.FromUnixTimeMilliseconds(p.StartMs).ToLocalTime():HH:mm:ss} {Fmt.Duration(p.DurationMs)} " +
                                 $"{(p.Kill ? "kill" : Fmt.Pct(p.HpLeft))} deaths {p.Deaths} dps " +
                                 string.Join(", ", p.Dps.Select(kv => $"{kv.Key} {Fmt.Compact(kv.Value)}")));
+            if (args.Contains("--story"))
+                foreach (var p in r.PullList)
+                {
+                    w.WriteLine();
+                    w.WriteLine(RaidText.Pull(r, p, markdown, hpSteps: true));
+                }
             w.WriteLine();
         }
         if (images is not null && reports.Count > 0)
@@ -56,11 +67,30 @@ public static class AnalysisCommand
             Directory.CreateDirectory(images);
             var main = reports.MaxBy(r => r.Pulls)!;
             using var canvas = new AnalysisCanvas(main, history);
-            foreach (var (tab, name) in new[] { (0, "analysis.png"), (1, "analysis-deaths.png"), (2, "analysis-group.png"), (3, "analysis-history.png") })
+            var pull = args.SkipWhile(a => a != "--pull").Skip(1).Select(a => int.TryParse(a, out var n) ? n : 0).FirstOrDefault();
+            var height = args.Contains("--tall") ? 2400 : 900;
+            foreach (var (tab, name) in new[] { (AnalysisCanvas.PullsTab, "analysis-pulls.png"), (0, "analysis.png"), (1, "analysis-deaths.png"),
+                         (2, "analysis-group.png"), (3, "analysis-history.png") })
             {
                 canvas.Tab = tab;
-                using var bmp = new System.Drawing.Bitmap(1180, 900);
+                if (tab == AnalysisCanvas.PullsTab)
+                {
+                    // the pull asked for, else the one that got furthest
+                    var best = pull > 0 ? pull - 1 : main.PullList.Select((p, i) => (p, i)).OrderBy(x => x.p.HpLeft).First().i;
+                    canvas.SelectPull(best);
+                    foreach (var open in args.SkipWhile(a => a != "--open").Skip(1).Take(1).SelectMany(a => a.Split(',')))
+                        if (int.TryParse(open, out var d)) canvas.OpenDeath(d);
+                }
+                using var bmp = new System.Drawing.Bitmap(1180, tab == AnalysisCanvas.PullsTab ? height : 900);
                 using (var g = System.Drawing.Graphics.FromImage(bmp)) canvas.Draw(g, bmp.Size);
+                if (tab == AnalysisCanvas.PullsTab && args.SkipWhile(a => a != "--hover").Skip(1).FirstOrDefault() is { } hover)
+                {
+                    // the hover box: "<part of the pull>,<lane>"
+                    var parts = hover.Split(',');
+                    canvas.HoverTimeline(double.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture), parts.Length > 1 ? int.Parse(parts[1]) : 0);
+                    using var g = System.Drawing.Graphics.FromImage(bmp);
+                    canvas.Draw(g, bmp.Size);
+                }
                 var path = Path.Combine(images, name);
                 bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
                 w.WriteLine(path);

@@ -1200,6 +1200,16 @@ public sealed class MeterEngine(GameData data)
         return detail with { Mode = Mode.Deaths, DeathList = deaths, RecapRows = rows };
     }
 
+    /// <summary>A death of a fight with its killing blow and the lines before it (names as the views show them).</summary>
+    public DeathView DeathRecap(Fight f, DeathRecord d)
+    {
+        lock (_gate)
+        {
+            var who = f.Find(d.Entity);
+            return DeathOf(f, d, who is null ? "" : NameOf(who), who is null ? 0 : ClassOf(who));
+        }
+    }
+
     private List<DeathView> Deaths(Fight f, uint entity, string name, int cls) =>
         f.DeathLog.Where(d => d.Entity == entity).Select(d => DeathOf(f, d, name, cls)).ToList();
 

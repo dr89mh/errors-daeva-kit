@@ -10,7 +10,7 @@ capture.
 
 | Module | What it does |
 |---|---|
-| **DPS meter** | Damage, healing, buffs, debuffs and deaths of every player, boss HP with the time to kill, skill and rotation details, history with personal bests and a raid analysis with strengths and weaknesses ([details](docs/meter/README.md)) |
+| **DPS meter** | Damage, healing, buffs, debuffs and deaths of every player, boss HP with the time to kill, skill and rotation details, history with personal bests and a raid analysis pull by pull (timeline, deaths, mechanics) with strengths and weaknesses ([details](docs/meter/README.md)) |
 | **Raid announcer** | Calls out boss attacks with voice and countdown bars (Ludra, Ketu, Rahu, dungeon bosses) and records raids for the analysis ([details](docs/ansager/README.md), [mods](docs/ansager/MODS.md)) |
 | **Cube radar** | Hidden cubes nearby on a mini radar with an arrow to the nearest one, plus enemy players with faction and PvP rank ([guide](docs/radar/GUIDE.md), [technical notes](docs/radar/TECHNICAL.md)) |
 | **Character checklist** | Your characters as cards, like in the Shugo app: Odyle energy, tickets and entries straight from the game, what is about to go to waste, what is left to do today and this week. The card of the character you play sits on top of the game (see below) |

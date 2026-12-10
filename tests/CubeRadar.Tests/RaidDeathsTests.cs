@@ -8,10 +8,10 @@ namespace CubeRadar.Tests;
 /// pull with resurrections for a wipe. Chanters do not look busy all the time because their mantra pulses.</summary>
 public class RaidDeathsTests
 {
-    private const uint Zone = 600093, Nuakum = 2320910, Boss = 5000;
-    private const uint A = 11, B = 12, C = 13, D = 14;
-    private const long MaxHp = 100_000_000, T0 = 1_000_000;
-    private const uint Skill = 13010010, TailSwipe = 1803080, RedOrb = 1803204, BossHit = 2320910;
+    internal const uint Zone = 600093, Nuakum = 2320910, Boss = 5000;
+    internal const uint A = 11, B = 12, C = 13, D = 14;
+    internal const long MaxHp = 100_000_000, T0 = 1_000_000;
+    internal const uint Skill = 13010010, TailSwipe = 1803080, RedOrb = 1803204, BossHit = 2320910;
 
     private static readonly GameData Data = GameData.Load();
 
@@ -39,7 +39,7 @@ public class RaidDeathsTests
 
     // ----- pulls as the analysis sees them ----------------------------------------------------------------------------
 
-    private static MeterEngine Engine()
+    internal static MeterEngine Engine()
     {
         var m = new MeterEngine(Data) { MaxFights = 100, MaxBossFights = 100 };
         m.OnEvent(new ZoneEvent(T0, Zone));
@@ -54,7 +54,7 @@ public class RaidDeathsTests
     /// <paramref name="deaths"/>: second → who dies by what; the dead get up again <paramref name="downFor"/> s later.
     /// The pull ends with a wipe by <paramref name="end"/> (the boss goes back to full HP); with <paramref name="lateKills"/>
     /// the kill frames come 1.5 s after the last hit, without a hit of their own.</summary>
-    private static long Pull(MeterEngine m, long start, int seconds, Dictionary<int, (uint Who, uint By)[]> deaths, int downFor,
+    internal static long Pull(MeterEngine m, long start, int seconds, Dictionary<int, (uint Who, uint By)[]> deaths, int downFor,
         uint end, ref long hp, bool lateKills = false)
     {
         var downUntil = new Dictionary<uint, int>();

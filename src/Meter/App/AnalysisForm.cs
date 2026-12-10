@@ -74,7 +74,7 @@ internal sealed class AnalysisForm : Form
 
     public double TextScale => Math.Clamp(_settings.Scale, 0.8, 1.6);
 
-    /// <summary>Opens a tab: 0 members, 1 deaths, 2 group, 3 history.</summary>
+    /// <summary>Opens a tab: 0 members, 1 deaths, 2 group, 3 history, 4 pull by pull (<see cref="AnalysisCanvas.PullsTab"/>).</summary>
     public void ShowTab(int tab)
     {
         _canvas.Tab = tab;
@@ -262,7 +262,7 @@ internal sealed class AnalysisForm : Form
 }
 
 /// <summary>The painted part of the analysis window: tabs and their content, scrolled with the mouse wheel.</summary>
-internal sealed class AnalysisCanvas : Control
+internal sealed partial class AnalysisCanvas : Control
 {
     private readonly AnalysisForm? _form;
     private RaidReport? _fixedReport;
@@ -302,13 +302,16 @@ internal sealed class AnalysisCanvas : Control
         get => _tab;
         set
         {
-            _tab = Math.Clamp(value, 0, 3);
+            _tab = Math.Clamp(value, 0, PullsTab);
             _scroll = 0;
             Invalidate();
         }
     }
 
     public void ResetScroll() => _scroll = 0;
+
+    /// <summary>The form copies a text for Discord (null without a window).</summary>
+    private void CopyText(string text, string what) => _form?.Copy(text, what);
 
     private void MakeFonts(double scale)
     {
@@ -328,10 +331,12 @@ internal sealed class AnalysisCanvas : Control
 
     private int K(float v) => (int)Math.Round(v * _k);
 
-    private static readonly string[] TabNames = ["Members", "Deaths", "Group", "History"];
+    /// <summary>The tabs as shown: every pull first, then the summary of all pulls, then the history.</summary>
+    private static readonly int[] TabOrder = [PullsTab, 0, 1, 2, 3];
 
     private static string TabName(int i) => i switch
     {
+        PullsTab => L.T("Pull by pull", "Pull für Pull"),
         0 => L.T("Members", "Mitglieder"),
         1 => L.T("Deaths", "Tode"),
         2 => L.T("Group", "Gruppe"),
@@ -343,11 +348,13 @@ internal sealed class AnalysisCanvas : Control
     private IEnumerable<(int Tab, Rectangle R)> Tabs()
     {
         var x = K(12);
-        for (var i = 0; i < TabNames.Length; i++)
+        foreach (var i in TabOrder)
         {
             var w = TextRenderer.MeasureText(TabName(i), _fBold).Width + K(20);
             yield return (i, new Rectangle(x, 0, w, TabsH));
             x += w + K(4);
+            // the summary of all pulls after the pulls
+            if (i == PullsTab) x += K(14);
         }
     }
 
@@ -362,6 +369,12 @@ internal sealed class AnalysisCanvas : Control
         using (var b = new SolidBrush(Theme.Panel)) g.FillRectangle(b, 0, 0, size.Width, TabsH);
         foreach (var (t, r) in Tabs())
         {
+            if (t == 0)
+            {
+                // a thin line between the pulls and the summary of all of them
+                using var sep = new Pen(Theme.Line);
+                g.DrawLine(sep, r.X - K(9), K(10), r.X - K(9), TabsH - K(10));
+            }
             var on = t == _tab;
             Theme.Str(g, TabName(t), on ? _fBold : _fText, r, on || _hoverTab == t ? Theme.Text : Theme.Dim, Theme.Center);
             if (on)
@@ -377,6 +390,7 @@ internal sealed class AnalysisCanvas : Control
             0 => Members(g, area),
             1 => Deaths(g, area),
             2 => Group(g, area),
+            PullsTab => Pulls(g, area),
             _ => HistoryTab(g, area),
         };
         g.Restore(state);
@@ -617,7 +631,7 @@ internal sealed class AnalysisCanvas : Control
         if (Report is not { } r) return Empty(g, area, NoData);
         var y = Head(g, area, r);
         var pulls = r.PullList;
-        Theme.Str(g, L.T("Progress per pull (boss HP taken)", "Fortschritt pro Pull (Boss-HP geschafft)"), _fBold,
+        Theme.Str(g, L.T("Progress per pull (boss HP taken) · click a pull to see it", "Fortschritt pro Pull (Boss-HP geschafft) · Klick zeigt den Pull"), _fBold,
             new Rectangle(area.X, y, area.Width, K(24)), Theme.Text, Theme.Left);
         y += K(28);
         var chart = new Rectangle(area.X, y, area.Width, K(150));
@@ -628,9 +642,11 @@ internal sealed class AnalysisCanvas : Control
         inner.Height -= K(16);
         var slot = inner.Width / (float)Math.Max(1, pulls.Count);
         var barW = Math.Max(K(3), Math.Min(K(40), slot * 0.7f));
+        _bars.Clear();
         for (var i = 0; i < pulls.Count; i++)
         {
             var p = pulls[i];
+            _bars.Add((new Rectangle((int)(inner.X + slot * i), chart.Y, (int)Math.Ceiling(slot), chart.Height), i));
             var done = 1 - p.HpLeft;
             var h = (float)(inner.Height * done);
             var x = inner.X + slot * i + (slot - barW) / 2;
@@ -797,13 +813,40 @@ internal sealed class AnalysisCanvas : Control
         int? hover = null;
         foreach (var (t, r) in Tabs())
             if (r.Contains(e.Location)) hover = t;
-        var card = _form is not null && CardAt(e.Location) is not null;
-        if (hover == _hoverTab && card == _hoverCard) return;
-        var repaint = hover != _hoverTab;
+        var card = _form is not null && CardAt(e.Location) is not null || PullClickAt(e.Location) is not null;
+        var timeline = PullHover(e.Location);
+        if (hover == _hoverTab && card == _hoverCard && !timeline) return;
+        var repaint = hover != _hoverTab || timeline;
         _hoverTab = hover;
         _hoverCard = card;
         Cursor = hover is not null || card ? Cursors.Hand : Cursors.Default;
         if (repaint) Invalidate();
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (PullHover(null)) Invalidate();
+    }
+
+    protected override bool IsInputKey(Keys keyData) =>
+        keyData is Keys.Left or Keys.Right or Keys.Home or Keys.End || base.IsInputKey(keyData);
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (_tab != PullsTab || Report is not { } r || r.PullList.Count == 0) return;
+        var to = e.KeyCode switch
+        {
+            Keys.Left => _pull - 1,
+            Keys.Right => _pull + 1,
+            Keys.Home => 0,
+            Keys.End => r.PullList.Count - 1,
+            _ => int.MinValue,
+        };
+        if (to == int.MinValue) return;
+        SelectPull(Math.Clamp(to, 0, r.PullList.Count - 1));
+        e.Handled = true;
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -817,6 +860,7 @@ internal sealed class AnalysisCanvas : Control
             }
         if (e.Button == MouseButtons.Left && CardAt(e.Location) is { } m)
             _form?.Copy(RaidText.MemberDeaths(m, markdown: true), L.T($"deaths of {m.Name}", $"Tode von {m.Name}"));
+        else if (e.Button == MouseButtons.Left) PullClick(e.Location);
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)
