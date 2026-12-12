@@ -29,7 +29,6 @@
 
   <ItemGroup>
     <EmbeddedResource Include="data\*.json" LogicalName="data/%(Filename)%(Extension)" />
-    <EmbeddedResource Include="opcodes.json" LogicalName="opcodes.json" />
     <EmbeddedResource Include="assets\meter.ico" LogicalName="meter.ico" />
     <EmbeddedResource Include="assets\classes\*.png" LogicalName="classes/%(Filename)%(Extension)" />
   </ItemGroup>

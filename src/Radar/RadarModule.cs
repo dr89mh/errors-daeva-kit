@@ -89,6 +89,13 @@ internal sealed class RadarModule : IKitModule
             var book = File.Exists(AppPaths.Config("opcodes.json")) ? OpcodeBook.Load(AppPaths.Config("opcodes.json")) : OpcodeBook.Empty;
             _settings = RadarSettings.Load(Path.Combine(AppPaths.DataDir, "settings.json"));
             var cfg = RadarConfig.Load(AppPaths.Config("radar.json"), AppPaths.Config("cubes.json"), AppPaths.DataRoot);
+            // the kit's one opcode table, also when a newer one comes from GitHub; your own radar.json keeps its opcodes
+            if (!AppPaths.IsOwnConfig("radar.json"))
+            {
+                cfg.FollowShared();
+                _cfg = cfg;
+                Op.Changed += FollowOpcodes;
+            }
             var spots = SpotIndex.TryLoad(cfg.SpotsCsv);
             var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
             _store = new SqliteRadarStore(
@@ -297,8 +304,18 @@ internal sealed class RadarModule : IKitModule
             }));
         }
 
+        private readonly RadarConfig? _cfg;
+
+        private void FollowOpcodes()
+        {
+            if (_cfg is null) return;
+            _cfg.FollowShared();
+            Log($"opcode table {Op.Version} ({Op.Source}) taken over");
+        }
+
         public void Dispose()
         {
+            Op.Changed -= FollowOpcodes;
             _cleanup.Dispose();
             _keys.Dispose();
             Overlay.Shutdown();

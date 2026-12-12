@@ -61,6 +61,9 @@ internal sealed class ChecklistCharacter
     public Dictionary<string, string> Values { get; set; } = new();
     /// <summary>The game's counters of this character as last seen, by counter id.</summary>
     public Dictionary<uint, StoredCounter> Game { get; set; } = new();
+    /// <summary>Unix ms up to which the kit had all of the game's counters (the game's whole list at the log-in and every
+    /// change after it); 0: unknown. A kit started in the middle of the game gets only the changes, which are newer.</summary>
+    public long FullMs { get; set; }
 
     public string Get(string column) => Values.TryGetValue(column, out var v) ? v : "";
 
@@ -74,7 +77,7 @@ internal sealed class ChecklistCharacter
 }
 
 /// <summary>
-/// The character checklist (%APPDATA%\DaevaKit\characters.json): columns, characters and their values, and the last resets
+/// The character tracker (%APPDATA%\DaevaKit\characters.json): columns, characters and their values, and the last resets
 /// applied. The game resets daily at 07:00 UTC and weekly on Wednesday at 07:00 UTC (Global servers).
 /// </summary>
 internal sealed class ChecklistBook
@@ -228,12 +231,18 @@ internal sealed class ChecklistBook
     }
 
     /// <summary>The game's counters of a character (added if new), as the kit got them at <paramref name="seenMs"/>.
-    /// Counters of the account go to <see cref="Shared"/>. True if anything changed.</summary>
-    public bool TakeCounters(string name, IReadOnlyDictionary<uint, KitCounter> values, long seenMs)
+    /// Counters of the account go to <see cref="Shared"/>. <paramref name="complete"/>: all of the character's counters
+    /// (the game's whole list came for this log-in). True if anything changed.</summary>
+    public bool TakeCounters(string name, IReadOnlyDictionary<uint, KitCounter> values, long seenMs, bool complete = true)
     {
         if (name.Length == 0 || values.Count == 0) return false;
         var changed = false;
         var ch = Character(name, ref changed);
+        if (complete && seenMs > ch.FullMs)
+        {
+            ch.FullMs = seenMs;
+            changed = true;
+        }
         foreach (var c in values.Values)
         {
             var store = GameCounters.IsShared(c.Id) ? Shared : ch.Game;

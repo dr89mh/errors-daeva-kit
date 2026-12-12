@@ -33,8 +33,10 @@ public sealed record CubeTemplate(uint Template, string Zone, string Status);
 /// <summary><c>config/radar.json</c> plus the cube signature from <c>config/cubes.json</c>.</summary>
 public sealed class RadarConfig
 {
-    public Dictionary<ushort, RecordKind> Opcodes { get; init; } = DefaultOpcodes();
-    public HashSet<ushort> SelfIdOpcodes { get; init; } = [0x4A36, 0x4437, 0x4637, 0x038D, 0x028D, 0x338A];
+    /// <summary>Record kind by opcode. Can be swapped whole while the radar runs (a new opcode table, see
+    /// <see cref="SharedOpcodes"/>); readers take the dictionary once per frame.</summary>
+    public Dictionary<ushort, RecordKind> Opcodes { get; set; } = DefaultOpcodes();
+    public HashSet<ushort> SelfIdOpcodes { get; set; } = [0x4A36, 0x4437, 0x4637, 0x038D, 0x028D, 0x338A];
     public List<SelfCheckRule> SelfCheck { get; init; } = [];
     public Dictionary<uint, CubeTemplate> CubeTemplates { get; init; } = new()
     {
@@ -56,6 +58,47 @@ public sealed class RadarConfig
     public int RingMinEvents { get; init; } = 3;
 
     public ushort OpcodeOf(RecordKind kind) => Opcodes.First(kv => kv.Value == kind).Key;
+
+    /// <summary>The radar's frames in the kit's one opcode table (<see cref="Op"/>).</summary>
+    private static readonly (Frame Frame, RecordKind Kind)[] Shared =
+    [
+        (Frame.Heartbeat, RecordKind.Heartbeat), (Frame.SelfInfo, RecordKind.SelfInfo), (Frame.MapLoad, RecordKind.MapLoad),
+        (Frame.Teleport, RecordKind.Teleport), (Frame.ObjectSpawn, RecordKind.ObjectSpawn),
+        (Frame.ObjectRemoved, RecordKind.ObjectRemoved), (Frame.OpenStart, RecordKind.OpenStart),
+        (Frame.OpenDone, RecordKind.OpenDone), (Frame.Buffs, RecordKind.PosBuffA), (Frame.Buff, RecordKind.PosBuffB),
+        (Frame.Cast, RecordKind.PosCast), (Frame.Target, RecordKind.PosTarget), (Frame.PlayerInfo, RecordKind.PlayerInfo),
+        (Frame.PlayerRemoved, RecordKind.PlayerRemoved), (Frame.Kill, RecordKind.PlayerKilled),
+        (Frame.PlayerPosition, RecordKind.PlayerPosition), (Frame.PlayerMove, RecordKind.PlayerMove),
+        (Frame.PlayerMoveAlt, RecordKind.PlayerMoveAlt), (Frame.PlayerMoveVelocity, RecordKind.PlayerMoveVelocity),
+    ];
+
+    /// <summary>The radar's opcodes as the kit's one table has them (built in, or newer from GitHub after a game patch).
+    /// A kind the table does not name keeps its opcode from <see cref="DefaultOpcodes"/>.</summary>
+    public static Dictionary<ushort, RecordKind> SharedOpcodes()
+    {
+        var map = new Dictionary<ushort, RecordKind>();
+        foreach (var (frame, kind) in Shared)
+            if (Op.Code(frame) is var op and not 0) map.TryAdd(op, kind);
+        var have = map.Values.ToHashSet();
+        foreach (var (op, kind) in DefaultOpcodes())
+            if (!have.Contains(kind)) map.TryAdd(op, kind);
+        return map;
+    }
+
+    /// <summary>Takes over the kit's one opcode table (see <see cref="SharedOpcodes"/>); the own id follows its user
+    /// state frame.</summary>
+    public void FollowShared()
+    {
+        var self = new HashSet<ushort>(SelfIdOpcodes);
+        self.Remove(_userState);
+        _userState = Op.UserState;
+        if (_userState != 0) self.Add(_userState);
+        Opcodes = SharedOpcodes();
+        SelfIdOpcodes = self;
+    }
+
+    /// <summary>The user state frame among <see cref="SelfIdOpcodes"/> (it tells the own id).</summary>
+    private ushort _userState = 0x4A36;
 
     public static Dictionary<ushort, RecordKind> DefaultOpcodes() => new()
     {

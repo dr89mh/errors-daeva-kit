@@ -7,8 +7,10 @@ namespace DaevaKit.Kit;
 public readonly record struct KitCounter(uint Id, long Count, long Bonus, long TimeMs, long BonusTimeMs);
 
 /// <summary>The counters of a character as last sent (<see cref="SeenMs"/>: unix ms of the last change).
-/// <see cref="Version"/> grows with every change.</summary>
-public sealed record KitCounters(string Character, IReadOnlyDictionary<uint, KitCounter> Values, long SeenMs, int Version);
+/// <see cref="Version"/> grows with every change. <see cref="Complete"/>: the game's whole list came for this log-in
+/// (false when the kit started in the middle of the game: then only the changes since are in it).</summary>
+public sealed record KitCounters(string Character, IReadOnlyDictionary<uint, KitCounter> Values, long SeenMs, int Version,
+    bool Complete = true);
 
 /// <summary>
 /// The game's counter frames, found in our own captures and checked against what the game showed at the same time:
@@ -100,14 +102,25 @@ public sealed class CounterTracker
 {
     private readonly object _gate = new();
     private readonly List<KitCounter> _list = new();
+    private readonly Dictionary<string, KitCounters> _byCharacter = new(StringComparer.Ordinal);
     private Dictionary<uint, KitCounter>? _pending;
     private Dictionary<uint, KitCounter> _values = new();
     private string? _owner;
+    private bool _complete;
     private int _version;
     private volatile KitCounters? _current;
 
     /// <summary>The counters of the character logged in as last known, null before any.</summary>
     public KitCounters? Current => _current;
+
+    /// <summary>The last counters of every character seen since the start (a quick change of characters loses none).</summary>
+    public IReadOnlyList<KitCounters> All
+    {
+        get
+        {
+            lock (_gate) return _byCharacter.Values.ToList();
+        }
+    }
 
     /// <summary>A <c>0B 61</c> (<paramref name="whole"/>) or <c>0C 61</c> frame.</summary>
     public void OnFrame(bool whole, ReadOnlySpan<byte> body, long nowMs)
@@ -140,11 +153,13 @@ public sealed class CounterTracker
                 _pending = null;
                 _values = list;
                 _owner = name;
+                _complete = true;
                 Publish(nowMs);
             }
             else if (_owner != name)
             {
                 _owner = name;
+                _complete = false;
                 _values = new Dictionary<uint, KitCounter>();
             }
         }
@@ -152,6 +167,9 @@ public sealed class CounterTracker
 
     private void Publish(long nowMs)
     {
-        if (_owner is { } owner) _current = new KitCounters(owner, new Dictionary<uint, KitCounter>(_values), nowMs, ++_version);
+        if (_owner is not { } owner) return;
+        var now = new KitCounters(owner, new Dictionary<uint, KitCounter>(_values), nowMs, ++_version, _complete);
+        _byCharacter[owner] = now;
+        _current = now;
     }
 }

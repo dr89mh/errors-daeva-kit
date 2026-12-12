@@ -26,6 +26,9 @@ internal static class AppPaths
         return SingleExe && File.Exists(user) ? user : Path.Combine(AssetRoot, "config", file);
     }
 
+    /// <summary>The user's own copy of a config file is in use (it wins over the kit's tables).</summary>
+    public static bool IsOwnConfig(string file) => SingleExe && File.Exists(Path.Combine(DataRoot, "config", file));
+
     /// <param name="installed">In the Daeva Kit: always the installed layout (data in %LOCALAPPDATA%\CubeRadar, as with the
     /// former "Cube Radar.exe"), also for a build in the repository.</param>
     public static void Init(bool installed = false)

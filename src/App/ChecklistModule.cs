@@ -9,24 +9,27 @@ using SharpPcap;
 namespace DaevaKit;
 
 /// <summary>
-/// Character checklist, like the Shugo app: one card per character with Odyle energy, tickets and entries from the game,
+/// Character tracker, like the Shugo app: one card per character with Odyle energy, tickets and entries from the game,
 /// what is about to go to waste and what is left to do today and this week. Your own checkmarks and counters clear
 /// themselves at the daily or weekly reset. The character that logs in is added by itself, with its class and combat
-/// power, and its card sits on top of the game (the overlay).
+/// power, and its card sits on top of the game (the overlay). Like the meter it keeps track the whole time the kit runs,
+/// also while it is switched off, so the cards are complete when it is switched on.
 /// </summary>
-internal sealed class ChecklistModule : IKitModule
+internal sealed class ChecklistModule : IKitModule, IKitCollector
 {
     private IKitHost? _host;
     private ChecklistBook? _book;
+    private bool _on;
     private ChecklistActions? _actions;
     private ChecklistForm? _form;
     private CharacterOverlay? _overlay;
     private System.Windows.Forms.Timer? _timer;
-    private int _countersVersion;
+    /// <summary>Version of the counters last taken over, per character.</summary>
+    private readonly Dictionary<string, int> _countersVersion = new(StringComparer.Ordinal);
 
     public string Id => "chars";
 
-    public string Name => "Character checklist";
+    public string Name => "Character tracker";
 
     public string Description =>
         "Your characters like in the Shugo app: Odyle energy, tickets and entries straight from the game, what is about to " +
@@ -35,7 +38,7 @@ internal sealed class ChecklistModule : IKitModule
 
     public Image Icon { get; } = DrawIcon();
 
-    public bool Running => _book is not null;
+    public bool Running => _on;
 
     public bool Busy => false;
 
@@ -43,7 +46,7 @@ internal sealed class ChecklistModule : IKitModule
     {
         get
         {
-            if (_book is not { } b) return "off";
+            if (!_on || _book is not { } b) return "off · still keeps track of your characters in the background";
             var now = DateTime.UtcNow;
             var cards = b.Characters.Select(c => CharacterSummary.Build(b, c, now)).ToList();
             var waste = CharacterSummary.AllWaste(cards).Count;
@@ -53,28 +56,52 @@ internal sealed class ChecklistModule : IKitModule
         }
     }
 
-    public IReadOnlyList<KitAction> Actions => _book is null
+    public IReadOnlyList<KitAction> Actions => !_on || _book is null
         ? []
         : [new("Open the checklist", Open), new(_book.Overlay ? "Hide the overlay" : "Show the overlay", ToggleOverlay)];
 
-    public void Start(IKitHost host)
+    /// <summary>Loads the checklist and keeps it up to date from now on, switched on or off (UI thread). In a replay the
+    /// file is read but never written: a recording must not change your characters.</summary>
+    public void Prepare(IKitHost host)
     {
         if (_book is not null) return;
         _host = host;
         _book = ChecklistBook.Load(Path.Combine(KitPaths.Root, "characters.json"));
+        if (!host.Live) _book.FilePath = null;
         if (_book.ApplyResets(DateTime.UtcNow)) _book.Save();
-        _actions = new ChecklistActions(_book, Current, Changed);
         _timer = new System.Windows.Forms.Timer { Interval = 2000 };
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
+    }
+
+    public void Collect(RawCapture raw, string iface, string? desc)
+    {
+        // the kit tells who is logged in (IKitHost.Character) and the game's counters (IKitHost.AllCounters)
+    }
+
+    public void Shutdown()
+    {
+        _timer?.Stop();
+        _timer?.Dispose();
+        _timer = null;
+        _book?.Save();
+    }
+
+    public void Start(IKitHost host)
+    {
+        if (_on) return;
+        Prepare(host);
+        if (_book is null) return;
+        _on = true;
+        if (_book.ApplyResets(DateTime.UtcNow)) _book.Save();
+        _actions = new ChecklistActions(_book, Current, Changed);
         if (_book.Overlay) ShowOverlay();
     }
 
     public void Stop()
     {
-        _timer?.Stop();
-        _timer?.Dispose();
-        _timer = null;
+        if (!_on) return;
+        _on = false;
         CloseOverlay();
         if (_form is { } f)
         {
@@ -84,19 +111,18 @@ internal sealed class ChecklistModule : IKitModule
             f.Dispose();
         }
         _book?.Save();
-        _book = null;
         _actions = null;
     }
 
     public void OnPacket(RawCapture raw, string iface, string? desc)
     {
-        // the kit tells who is logged in (IKitHost.Character) and the game's counters (IKitHost.Counters)
+        // everything comes from the kit (see Collect)
     }
 
     public void FillMenu(ToolStripItemCollection items)
     {
         items.Clear();
-        if (_book is null) return;
+        if (!_on || _book is null) return;
         items.Add(new ToolStripMenuItem("Open the checklist", null, (_, _) => Open()));
         items.Add(new ToolStripMenuItem("Overlay in the game", null, (_, _) => ToggleOverlay()) { Checked = _book.Overlay });
         items.Add(new ToolStripMenuItem("Put the overlay back at the left edge", null, (_, _) => _overlay?.ResetPosition()) { Enabled = _overlay is not null });
@@ -120,7 +146,7 @@ internal sealed class ChecklistModule : IKitModule
 
     private void ToggleOverlay()
     {
-        if (_book is null) return;
+        if (!_on || _book is null) return;
         _book.Overlay = !_book.Overlay;
         if (_book.Overlay) ShowOverlay();
         else CloseOverlay();
@@ -151,18 +177,21 @@ internal sealed class ChecklistModule : IKitModule
         _overlay?.RefreshCard();
     }
 
-    /// <summary>Every 2 s: the resets, the logged-in character and the game's counters; the countdowns.</summary>
+    /// <summary>Every 2 s, switched on or off: the resets, the logged-in character and the game's counters of every
+    /// character seen; while on also the countdowns on the cards.</summary>
     private void Tick()
     {
         if (_book is null) return;
         var changed = _book.ApplyResets(DateTime.UtcNow);
         if (_host?.Character is { } c && _book.Seen(c.Name, c.Class, c.Power)) changed = true;
-        if (_host?.Counters is { } k && k.Version != _countersVersion)
+        foreach (var k in _host?.AllCounters ?? [])
         {
-            _countersVersion = k.Version;
-            if (_book.TakeCounters(k.Character, k.Values, k.SeenMs)) changed = true;
+            if (_countersVersion.TryGetValue(k.Character, out var v) && v == k.Version) continue;
+            _countersVersion[k.Character] = k.Version;
+            if (_book.TakeCounters(k.Character, k.Values, k.SeenMs, k.Complete)) changed = true;
         }
         if (changed) _book.Save();
+        if (!_on) return;
         _form?.RefreshCards();
         _overlay?.RefreshCard();
     }
@@ -245,7 +274,7 @@ internal sealed class ChecklistActions(ChecklistBook book, Func<string?> current
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem($"Delete \"{ch.Name}\" …", null, (_, _) =>
         {
-            if (MessageBox.Show(owner, $"Delete {ch.Name} and everything ticked for this character?", "Character checklist",
+            if (MessageBox.Show(owner, $"Delete {ch.Name} and everything ticked for this character?", "Character tracker",
                     MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
             book.Characters.Remove(ch);
             changed();
@@ -296,7 +325,7 @@ internal sealed class ChecklistActions(ChecklistBook book, Func<string?> current
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem($"Delete \"{col.Name}\" for all characters …", null, (_, _) =>
         {
-            if (MessageBox.Show(owner, $"Delete the line {col.Name} with its values for all characters?", "Character checklist",
+            if (MessageBox.Show(owner, $"Delete the line {col.Name} with its values for all characters?", "Character tracker",
                     MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
             book.Columns.Remove(col);
             foreach (var c in book.Characters) c.Values.Remove(col.Id);
@@ -433,7 +462,7 @@ internal sealed class ChecklistActions(ChecklistBook book, Func<string?> current
         using var font = Theme.Ui(9.5f);
         using var f = new Form
         {
-            Text = "Character checklist", FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false,
+            Text = "Character tracker", FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false,
             StartPosition = FormStartPosition.CenterScreen, BackColor = Theme.Back, ForeColor = Theme.Text, Font = font,
             AutoScaleMode = AutoScaleMode.Dpi, ClientSize = new Size(380, 118), ShowInTaskbar = false, TopMost = true,
         };
@@ -686,7 +715,7 @@ internal sealed class ChecklistForm : Form
     public ChecklistForm(ChecklistBook book, ChecklistActions actions, Func<string?> current, Action toggleOverlay)
     {
         _book = book;
-        Text = "Character checklist – " + KitText.AppName;
+        Text = "Character tracker – " + KitText.AppName;
         Icon = KitApp.AppIcon(32);
         BackColor = Theme.Back;
         ForeColor = Theme.Text;

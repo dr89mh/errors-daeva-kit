@@ -236,10 +236,13 @@ each debuff's main target (the enemy hit hardest of those it was on).
 
 ## After a game update
 
-The packet ids (opcodes) of the game are in `src/Meter/opcodes.json`. When a game patch changes them, the meter loads
-the new table from this repository by itself (at the start and every 6 hours, as long as the kit's automatic updates
-are on), without a new program version. Your own table in `%APPDATA%\DpsMeter\opcodes.json` (same format, only the
-changed ids) wins over both.
+The packet ids (opcodes) of the game are in `src/Meter/opcodes.json`, one table for the whole kit: meter, raid
+announcer, cube radar and character tracker (`Op` and `Frame` in `src/Core/Protocol/Opcodes.cs`). When a game patch
+changes them, the kit loads the new table from this repository by itself (at the start and every 6 hours, as long as
+the kit's automatic updates are on), without a new program version; the radar takes it over while it runs. Your own
+table in `%APPDATA%\DpsMeter\opcodes.json` (same format, only the changed ids) wins over both; for the radar, an own
+`%LOCALAPPDATA%\CubeRadar\config\radar.json` keeps its own ids. Names an older kit does not know are skipped, so the
+table can grow. When the game talks but hardly any of its frames is known (`OpcodeHealth`), the kit window says so.
 
 ## Testing without the game
 

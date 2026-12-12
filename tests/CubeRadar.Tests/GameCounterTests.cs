@@ -138,6 +138,44 @@ public class GameCounterTests
     }
 
     [Fact]
+    public void EveryCharacterKeepsItsLastCountersAndSaysIfTheyAreComplete()
+    {
+        var t = new CounterTracker();
+        t.OnSelf("Hero", 1);
+        t.OnFrame(false, Hex("00040a0000000e02"), 2); // started in the middle: only the changes
+        Assert.False(t.Current!.Complete);
+        t.OnFrame(true, Hex(List26Nov), 3);
+        t.OnSelf("Alt", 4); // a quick change of characters: Hero's counters are still there
+        t.OnFrame(false, Hex("0000824a5d0503"), 5);
+        var all = t.All.ToDictionary(k => k.Character);
+        Assert.Equal(2, all.Count);
+        Assert.Equal((1, false), (all["Hero"].Values.Count, all["Hero"].Complete));
+        Assert.Equal((73, true, 5L), (all["Alt"].Values.Count, all["Alt"].Complete, all["Alt"].SeenMs));
+        Assert.Same(t.Current, all["Alt"]);
+    }
+
+    [Fact]
+    public void ACardSaysWhenOnlySomeValuesAreNew()
+    {
+        var book = new ChecklistBook { Columns = ChecklistBook.Preset() };
+        var energy = new Dictionary<uint, KitCounter> { [GameCounters.OdyleEnergy] = new(GameCounters.OdyleEnergy, 30, 0, 0, 0) };
+        var nightmare = new Dictionary<uint, KitCounter> { [GameCounters.Nightmare] = new(GameCounters.Nightmare, 5, 0, 0, 0) };
+        book.TakeCounters("Hero", energy, 1_000);
+        book.TakeCounters("Hero", nightmare, 2_000);
+        var ch = book.Characters[0];
+        var s = CharacterSummary.Build(book, ch, DateTime.UnixEpoch.AddSeconds(3));
+        Assert.Equal((2_000L, false), (s.SeenMs, s.Partial)); // all values known up to the last change
+        // a kit started in the middle of the game gets only a change: the rest is from before
+        Assert.True(book.TakeCounters("Hero", energy, 5_000, complete: false));
+        s = CharacterSummary.Build(book, ch, DateTime.UnixEpoch.AddSeconds(6));
+        Assert.Equal((2_000L, true), (s.SeenMs, s.Partial));
+        // the next log-in brings the whole list again
+        book.TakeCounters("Hero", energy, 9_000);
+        s = CharacterSummary.Build(book, ch, DateTime.UnixEpoch.AddSeconds(10));
+        Assert.Equal((9_000L, false), (s.SeenMs, s.Partial));
+    }
+
+    [Fact]
     public void ChangesBeforeAnyOwnInfoAreNotGuessed()
     {
         var t = new CounterTracker();

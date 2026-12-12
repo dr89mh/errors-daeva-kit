@@ -18,8 +18,12 @@ internal sealed class CharacterSummary
     public List<CardRow> Today { get; } = new();
     public List<CardRow> Week { get; } = new();
     public List<CardRow> Notes { get; } = new();
-    /// <summary>When the kit last got the game's counters of this character (unix ms, 0: never).</summary>
+    /// <summary>When the kit last got the game's counters of this character (unix ms, 0: never): the time it last had all
+    /// of them when it knows that, else the newest value.</summary>
     public long SeenMs { get; init; }
+    /// <summary>Some values are newer than <see cref="SeenMs"/>: the kit started in the middle of the game and got only the
+    /// changes since (a change of characters or a dungeon brings the whole list).</summary>
+    public bool Partial { get; init; }
 
     public int TodayDone => Today.Count(r => r.Done);
     public int WeekDone => Week.Count(r => r.Done);
@@ -40,7 +44,8 @@ internal sealed class CharacterSummary
         var s = new CharacterSummary
         {
             Character = ch, NowUtc = utc, DailyResetUtc = daily, WeeklyResetUtc = ChecklistBook.NextWeekly(utc), Energy = energy,
-            SeenMs = ch.Game.Count > 0 ? ch.Game.Values.Max(c => c.SeenMs) : 0,
+            SeenMs = ch.FullMs > 0 ? ch.FullMs : ch.Game.Count > 0 ? ch.Game.Values.Max(c => c.SeenMs) : 0,
+            Partial = ch.FullMs > 0 && ch.Game.Values.Any(c => c.SeenMs > ch.FullMs),
         };
         if (energy is { Known: true, Full: true, RefillUtc: { } refill })
             s.Waste.Add(new WasteInfo("Odyle energy", $"{energy.Count}/{energy.Max}", false, refill, $"{EnergyStep} are lost every 3 h"));

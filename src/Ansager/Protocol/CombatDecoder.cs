@@ -46,26 +46,9 @@ public sealed record BuffGoneEvent(long TimeMs, uint Target, uint Buff) : GameEv
 /// <summary><c>21 8D</c>: an NPC entered (true) or left (false) combat.</summary>
 public sealed record BattleEvent(long TimeMs, uint Entity, bool On) : GameEvent(TimeMs);
 
-public static class Op
-{
-    public const ushort Zone = 0x0140;
-    public const ushort UserState = 0x4A36;
-    public const ushort SelfInfo = 0x3336;
-    public const ushort PlayerInfo = 0x4536;
-    public const ushort Spawn = 0x4136;
-    public const ushort Gone = 0x4236;
-    public const ushort Cast = 0x0238;
-    public const ushort Hit = 0x0438;
-    public const ushort Dot = 0x0538;
-    public const ushort RemainHp = 0x008D;
-    public const ushort Kill = 0x048D;
-    public const ushort Battle = 0x218D;
-    public const ushort Buff = 0x2A38;
-    public const ushort Buff2 = 0x2B38;
-    public const ushort BuffGone = 0x0E92;
-}
-
-/// <summary>Turns game frames into <see cref="GameEvent"/>s. Unknown opcodes and malformed bodies are ignored.</summary>
+/// <summary>Turns game frames into <see cref="GameEvent"/>s. Unknown opcodes and malformed bodies are ignored. The
+/// opcodes come from the kit's one table (<see cref="Op"/>), so a game patch that moves them is fixed by a new table from
+/// GitHub, for the announcer as for the meter.</summary>
 public static class CombatDecoder
 {
     private const uint MaxEntity = 9_999_999;
@@ -74,33 +57,34 @@ public static class CombatDecoder
     {
         try
         {
-            switch (op)
+            var kind = Op.KindOf(op);
+            switch (kind)
             {
-                case Op.Cast: Cast(b, t, output); break;
-                case Op.Hit: Hit(b, t, output); break;
-                case Op.Dot: Dot(b, t, output); break;
-                case Op.Spawn: Spawn(b, t, output); break;
-                case Op.RemainHp: RemainHp(b, t, output); break;
-                case Op.Kill: Kill(b, t, output); break;
-                case Op.Gone: Gone(b, t, output); break;
-                case Op.Buff: Buff(b, t, output, multi: true); break;
-                case Op.Buff2: Buff(b, t, output, multi: false); break;
-                case Op.BuffGone: BuffGone(b, t, output); break;
-                case Op.Battle: Battle(b, t, output); break;
-                case Op.Zone:
+                case Frame.Cast: Cast(b, t, output); break;
+                case Frame.Hit: Hit(b, t, output); break;
+                case Frame.Dot: Dot(b, t, output); break;
+                case Frame.Spawn: Spawn(b, t, output); break;
+                case Frame.RemainHp: RemainHp(b, t, output); break;
+                case Frame.Kill: Kill(b, t, output); break;
+                case Frame.Gone: Gone(b, t, output); break;
+                case Frame.Buffs: Buff(b, t, output, multi: true); break;
+                case Frame.Buff: Buff(b, t, output, multi: false); break;
+                case Frame.BuffEnd: BuffGone(b, t, output); break;
+                case Frame.Battle: Battle(b, t, output); break;
+                case Frame.Zone:
                     if (b.Length >= 4) output.Add(new ZoneEvent(t, BinaryPrimitives.ReadUInt32LittleEndian(b)));
                     break;
-                case Op.UserState:
+                case Frame.UserState:
                 {
                     var o = 0;
                     if (Wire.TryVarint(b, ref o, out var id) && id is > 0 and <= MaxEntity) output.Add(new SelfEvent(t, id));
                     break;
                 }
-                case Op.SelfInfo:
-                case Op.PlayerInfo:
-                    if (PlayerMessages.TryParseIdentity(b, op == Op.SelfInfo, out var who))
+                case Frame.SelfInfo:
+                case Frame.PlayerInfo:
+                    if (PlayerMessages.TryParseIdentity(b, kind == Frame.SelfInfo, out var who))
                     {
-                        if (op == Op.SelfInfo) output.Add(new SelfEvent(t, who.EntityId));
+                        if (kind == Frame.SelfInfo) output.Add(new SelfEvent(t, who.EntityId));
                         output.Add(new PlayerEvent(t, who.EntityId, who.Name));
                     }
                     break;

@@ -128,10 +128,10 @@ internal sealed class CardPainter : IDisposable
         var foot = new Rectangle(left, y, right - left, D(16));
         if (g is not null)
         {
-            var text = s.SeenMs > 0
-                ? "Game values as of " + DateTimeOffset.FromUnixTimeMilliseconds(s.SeenMs).LocalDateTime.ToString("dd.MM. HH:mm", Inv) +
-                  (s.AnyEstimated ? "  ·  ≈ grown since" : "")
-                : "Log in with this character once: the game sends its values then.";
+            var when = s.SeenMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(s.SeenMs).LocalDateTime.ToString("dd.MM. HH:mm", Inv) : "";
+            var text = s.SeenMs <= 0 ? "Log in with this character once: the game sends its values then."
+                : s.Partial ? "Some values as of " + when + "  ·  change character once for all"
+                : "Game values as of " + when + (s.AnyEstimated ? "  ·  ≈ grown since" : "");
             TextRenderer.DrawText(g, text, _small, foot, Theme.Faint, Flags | TextFormatFlags.EndEllipsis);
         }
         return foot.Bottom + D(10) - at.Y;

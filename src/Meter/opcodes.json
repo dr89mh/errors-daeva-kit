@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-07b",
-  "comment": "Opcodes of the game frames the meter reads, as the two bytes on the wire. The meter loads this file from GitHub (if automatic updates are on) when its version is newer than the built-in one; %APPDATA%\\DpsMeter\\opcodes.json overrides both.",
+  "version": "2026-12-12",
+  "comment": "Opcodes of the game frames the kit reads (DPS meter, raid announcer, cube radar, the kit's own counters), as the two bytes on the wire. The kit loads this file from GitHub (if automatic updates are on) when its version is newer than the built-in one; %APPDATA%\\DpsMeter\\opcodes.json overrides both. Names a kit does not know are skipped.",
   "opcodes": {
     "Zone": "01 40",
     "UserState": "4A 36",
@@ -20,6 +20,21 @@
     "Pong": "03 36",
     "CombatPower": "56 36",
     "Counters": "0B 61",
-    "Counter": "0C 61"
+    "Counter": "0C 61",
+    "Gone": "42 36",
+    "Battle": "21 8D",
+    "Heartbeat": "00 36",
+    "MapLoad": "21 36",
+    "Teleport": "23 36",
+    "ObjectSpawn": "34 36",
+    "ObjectRemoved": "35 36",
+    "OpenStart": "38 36",
+    "OpenDone": "3A 36",
+    "Target": "0E 38",
+    "PlayerRemoved": "47 36",
+    "PlayerPosition": "1A 37",
+    "PlayerMove": "1B 37",
+    "PlayerMoveAlt": "1C 37",
+    "PlayerMoveVelocity": "29 37"
   }
 }

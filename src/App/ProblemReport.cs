@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 using CubeRadar.Cli;
+using CubeRadar.Core.Protocol;
 using DaevaKit.Kit;
 using DpsMeter.App;
 using DpsMeter.Protocol;
@@ -52,7 +53,8 @@ internal static class ProblemReport
         text.AppendLine($"Admin rights: {(Elevation.IsElevated ? "yes" : "no")}");
         text.AppendLine($"Capture: {kit.CaptureStatus} · game connected: {(kit.Connected ? "yes" : "no")} · ping: " +
                         (double.IsNaN(kit.PingMs) ? "unknown" : $"{kit.PingMs:0} ms"));
-        text.AppendLine($"Opcode table: {Op.Version} ({Op.Source})");
+        text.AppendLine($"Opcode table: {Op.Version} ({Op.Source}) · frames known: " +
+                        (double.IsNaN(kit.KnownShare) ? "–" : $"{kit.KnownShare:P0}") + (kit.OpcodesOutdated ? " · OUTDATED" : ""));
         text.AppendLine("Modules:");
         foreach (var line in kit.ModuleLines()) text.AppendLine("  " + line);
         text.AppendLine();

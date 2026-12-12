@@ -1,7 +1,7 @@
 # Errors Daeva Kit
 
 One program for the Aion 2 tools of the guild **Error**. It bundles a DPS meter, a raid announcer, a cube radar, a
-character checklist and a ping display. You switch every module on and off on its own; all of them read the game traffic through **one** shared
+character tracker and a ping display. You switch every module on and off on its own; all of them read the game traffic through **one** shared
 capture.
 
 ![The kit window](docs/kit.png)
@@ -13,14 +13,14 @@ capture.
 | **DPS meter** | Damage, healing, buffs, debuffs and deaths of every player, boss HP with the time to kill, skill and rotation details, history with personal bests and a raid analysis pull by pull (timeline, deaths, mechanics) with strengths and weaknesses ([details](docs/meter/README.md)) |
 | **Raid announcer** | Calls out boss attacks with voice and countdown bars (Ludra, Ketu, Rahu, dungeon bosses) and records raids for the analysis ([details](docs/ansager/README.md), [mods](docs/ansager/MODS.md)) |
 | **Cube radar** | Hidden cubes nearby on a mini radar with an arrow to the nearest one, plus enemy players with faction and PvP rank ([guide](docs/radar/GUIDE.md), [technical notes](docs/radar/TECHNICAL.md)) |
-| **Character checklist** | Your characters as cards, like in the Shugo app: Odyle energy, tickets and entries straight from the game, what is about to go to waste, what is left to do today and this week. The card of the character you play sits on top of the game (see below) |
+| **Character tracker** | Your characters as cards, like in the Shugo app: Odyle energy, tickets and entries straight from the game, what is about to go to waste, what is left to do today and this week. The card of the character you play sits on top of the game (see below). Keeps track in the background, also while switched off |
 | **Ping** | A small box with your ping to the game server, always on top |
 
 At the first start the DPS meter and the raid announcer are on, the other modules are off.
 
-### Character checklist
+### Character tracker
 
-![The character checklist (made-up characters)](docs/checklist.png)
+![The character tracker (made-up characters)](docs/checklist.png)
 
 - **One card per character,** like in the Shugo app: class, name and CP, the time to the daily (**D**) and the weekly
   (**W**) reset, Odyle energy with its bar ("refill in 2h 53m", "full Thu 11:00"), the tickets, then **This week** and
@@ -38,6 +38,10 @@ At the first start the DPS meter and the raid announcer are on, the other module
   Known: Odyle energy (with the crafted bonus in blue, e.g. `535 (+2,000)/840`), Nightmare tickets, Shugo Festival and
   Dimensional Invasion tickets (shared by all characters of the account) and Ascension trial entries (done when none is
   left). `≈` means grown since the game last sent it (Odyle energy +15 every 3 hours, Nightmare tickets +2 a day).
+- **In the background:** the tracker keeps the values of every character you play while the kit runs, also when the
+  module is switched off, so the cards are complete when you open them. A kit started in the middle of the game gets
+  only the changes; the card then says "Some values as of …" until you change character once (or enter an instance),
+  which brings the whole list again.
 - **Other dungeons:** run the dungeon, then right-click a line → **From the game**. The counters that changed last are
   at the top (e.g. `1 → 0, 3 min ago`); pick the one that matches.
 - Resets: daily at 07:00 UTC, weekly on Wednesday at 07:00 UTC.
@@ -113,11 +117,15 @@ are not in a dungeon or raid, then restarts. Switch this off with **Automatic up
 updates** does it by hand. Both are also in the tray menu and in the quick bar's menu (right-click the logo); when an
 update is found, the button reads **Install update x.y.z now**.
 
+A game patch often only moves the game's packet ids. All modules read them from **one** packet table
+(`src/Meter/opcodes.json`), and the kit fetches a newer table from this repository by itself (with automatic updates
+on), so such a patch needs no new kit version.
+
 ## Where the data is
 
 | Folder | Content |
 |---|---|
-| `%APPDATA%\DaevaKit` | the kit's settings (which modules are on, window and bar positions), the character checklist (`characters.json`), `errors.log` |
+| `%APPDATA%\DaevaKit` | the kit's settings (which modules are on, window and bar positions), the character tracker (`characters.json`), `errors.log` |
 | `%APPDATA%\DpsMeter` | DPS meter: settings, history, personal bests, learned names, `errors.log` |
 | `%APPDATA%\RaidAnsager` | raid announcer: fight logs, captures, own mods, `errors.log` |
 | `%LOCALAPPDATA%\CubeRadar` | cube radar: settings, sightings (`radar.db`), recordings (deleted after the set number of days) |
@@ -144,6 +152,10 @@ The admin collects all of it with `DaevaKit ansager collect` and sees the shares
 - **"Aion 2 is not running" / "waiting for the game connection"** in the window's header: the game is not connected
   to the game server yet. **"no network adapter carries the game connection (VPN?)"** usually means that a VPN routes
   the game. Switch the VPN off for Aion 2.
+- **"packets unknown: game patch? waiting for a new packet table"** in the header (red dot): the game talks, but the
+  kit knows hardly any of its packets, so meter, announcer, radar and tracker see nothing. A game patch moved the packet
+  ids. The kit loads the fixed table by itself as soon as it is on GitHub (with automatic updates on, at the start and
+  every 6 hours); restarting the kit fetches it at once.
 - **A module does not start:** the kit shows a message and writes the error to `%APPDATA%\DaevaKit\errors.log`.
 - **Anything else that goes wrong:** **Report a problem** in the kit window (or the tray menu) sends a short note and
   the error logs to the guild's admin. Tell the admin the code you get.

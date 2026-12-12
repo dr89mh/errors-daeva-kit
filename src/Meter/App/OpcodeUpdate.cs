@@ -1,4 +1,4 @@
-using DpsMeter.Protocol;
+using CubeRadar.Core.Protocol;
 
 namespace DpsMeter.App;
 

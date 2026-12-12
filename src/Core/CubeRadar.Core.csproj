@@ -17,4 +17,9 @@
     <InternalsVisibleTo Include="CubeRadar.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- the kit's one opcode table (the path stays: kits fetch newer versions of it from GitHub there) -->
+    <EmbeddedResource Include="..\Meter\opcodes.json" LogicalName="opcodes.json" />
+  </ItemGroup>
+
 </Project>

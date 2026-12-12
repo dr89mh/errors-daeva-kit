@@ -99,6 +99,9 @@ public interface IKitHost
     /// <summary>The game's counters of a character (entries left, tickets, Odyle energy …): the whole list at the log-in or
     /// when entering an instance, then every change. Null until the game has sent any.</summary>
     KitCounters? Counters { get; }
+    /// <summary>The last counters of every character seen since the kit started (<see cref="Counters"/> is the one logged
+    /// in now).</summary>
+    IReadOnlyList<KitCounters> AllCounters { get; }
     /// <summary>What a module switched on later has missed: the own info and CP and the info (name, CP) of every player
     /// seen, the latest frame of each, oldest first. The game sends these only at the log-in, a zone change or when a
     /// player comes into view.</summary>

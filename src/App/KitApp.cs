@@ -47,6 +47,9 @@ internal sealed class KitApp : ApplicationContext, IKitHost
     private Updater? _updater;
     private volatile string _capture = "starting";
     private volatile bool _connected;
+    /// <summary>Does the opcode table still fit the game (a patch may move the opcodes)?</summary>
+    private readonly OpcodeHealth _health = new();
+    private bool _healthTold;
     private bool _exiting;
 
     public static int Run(KitSettings settings, ReplayRequest? replay, bool afterUpdate, bool minimized)
@@ -145,6 +148,7 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         _session.Tap = (GameFlow flow, in FrameMeta meta, ReadOnlySpan<byte> body) =>
         {
             var kind = Op.KindOf(meta.Opcode);
+            _health.OnFrame(meta.Opcode, kind);
             if (CatchUpBuffer.Wants(kind)) _catchUp.OnFrame(kind, meta.Opcode, body, flow.TimeMs);
             if (kind is Frame.SelfInfo or Frame.CombatPower)
             {
@@ -163,6 +167,11 @@ internal sealed class KitApp : ApplicationContext, IKitHost
                 if (e is PongEvent p) _ping.OnPong(p.Echoed);
         };
         _session.FlowLocked += _ => _connected = true;
+        Op.Changed += () =>
+        {
+            _health.Reset();
+            _healthTold = false;
+        };
 
         _menu = Theme.Menu();
         _menu.Opening += (_, _) => BuildMenu();
@@ -444,15 +453,24 @@ internal sealed class KitApp : ApplicationContext, IKitHost
 
     public KitCounters? Counters => _counters.Current;
 
+    public IReadOnlyList<KitCounters> AllCounters => _counters.All;
+
     public bool CaptureProblem
     {
         get
         {
             var s = _capture;
             return s.StartsWith("Npcap", StringComparison.Ordinal) || s.StartsWith("capture error", StringComparison.Ordinal) ||
-                   s.StartsWith("no Npcap adapter", StringComparison.Ordinal);
+                   s.StartsWith("no Npcap adapter", StringComparison.Ordinal) || OpcodesOutdated;
         }
     }
+
+    /// <summary>The game talks, but the kit knows hardly any of its frames: a game patch moved the opcodes, and the
+    /// modules see nothing until a new table comes (from GitHub, by itself).</summary>
+    public bool OpcodesOutdated => _replay is null && _connected && _health.Outdated;
+
+    /// <summary>Share of the game's frames (heartbeats not counted) the opcode table knows, NaN before the first.</summary>
+    public double KnownShare => _health.KnownShare;
 
     /// <summary>The capture state in the current language.</summary>
     public string CaptureStatus
@@ -472,6 +490,8 @@ internal sealed class KitApp : ApplicationContext, IKitHost
                 "waiting for the game to connect" => "waiting for the game connection",
                 _ when s.StartsWith("AION 2 not running", StringComparison.Ordinal) => "Aion 2 is not running",
                 _ when s.StartsWith("no game connection", StringComparison.Ordinal) => "no game connection",
+                _ when s.StartsWith("capturing on", StringComparison.Ordinal) && OpcodesOutdated =>
+                    "packets unknown: game patch? waiting for a new packet table",
                 _ when s.StartsWith("capturing on", StringComparison.Ordinal) =>
                     (_connected ? "connected (" : "reading (") + s["capturing on ".Length..] + ")",
                 _ when s.StartsWith("Npcap is not installed", StringComparison.Ordinal) => "Npcap missing (npcap.com)",
@@ -524,6 +544,13 @@ internal sealed class KitApp : ApplicationContext, IKitHost
     {
         var text = KitText.AppName + (_replay is not null ? " – " + ReplayName : _connected ? " – connected" : "");
         if (_tray.Text != text) _tray.Text = text.Length > 63 ? text[..63] : text;
+        if (OpcodesOutdated && !_healthTold)
+        {
+            _healthTold = true;
+            Notify("Game patch?", "The kit does not know the game's packets any more. Meter, announcer, radar and tracker see " +
+                "nothing until a new packet table comes; the kit fetches it by itself when automatic updates are on.",
+                ToolTipIcon.Warning);
+        }
         if (_hub.Visible) _hub.RefreshStatus();
     }
 
