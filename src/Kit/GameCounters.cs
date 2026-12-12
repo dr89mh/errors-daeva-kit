@@ -11,7 +11,7 @@ public readonly record struct KitCounter(uint Id, long Count, long Bonus, long T
 /// (false when the kit started in the middle of the game: then only the changes since are in it). <see cref="Pets"/>:
 /// the pet collection from the log-in (null if the kit did not see one), <see cref="PetsMs"/> when it came.</summary>
 public sealed record KitCounters(string Character, IReadOnlyDictionary<uint, KitCounter> Values, long SeenMs, int Version,
-    bool Complete = true, KitPets? Pets = null, long PetsMs = 0);
+    bool Complete = true, KitPets? Pets = null, long PetsMs = 0, IReadOnlyList<KitShop>? Shop = null, long ShopMs = 0);
 
 /// <summary>
 /// The game's counter frames, found in our own captures and checked against what the game showed at the same time:
@@ -108,6 +108,8 @@ public sealed class CounterTracker
     private Dictionary<uint, KitCounter> _values = new();
     private KitPets? _pendingPets, _pets;
     private long _pendingPetsMs, _petsMs;
+    private readonly Dictionary<byte, KitShop> _shop = new();
+    private long _shopMs;
     private string? _owner;
     private bool _complete;
     private int _version;
@@ -157,6 +159,35 @@ public sealed class CounterTracker
         }
     }
 
+    /// <summary>A pet frame while playing (souls, a level, souls used up): changes the collection of this log-in. Without
+    /// one (the kit started in the middle of the game) there is nothing to change; the next log-in brings it whole.</summary>
+    public void OnPetChange(PetChange kind, ReadOnlySpan<byte> body, long nowMs)
+    {
+        if (!PetFrames.TryParseChange(kind, body, out var id, out var value)) return;
+        lock (_gate)
+        {
+            if (_pets is not { } pets || _owner is null) return;
+            _pets = PetFrames.Apply(pets, kind, id, value);
+            _petsMs = nowMs;
+            Publish(nowMs);
+        }
+    }
+
+    /// <summary>A <c>91 56</c> frame: a page of a shop the character logged in opened. Pages whose products changed since
+    /// are dropped.</summary>
+    public void OnShop(ReadOnlySpan<byte> body, long nowMs)
+    {
+        if (!ShopFrames.TryParse(body, out var shop)) return;
+        lock (_gate)
+        {
+            if (_owner is null) return;
+            foreach (var old in _shop.Where(p => p.Value.RefreshMs <= nowMs).Select(p => p.Key).ToList()) _shop.Remove(old);
+            _shop[shop.Page] = shop;
+            _shopMs = nowMs;
+            Publish(nowMs);
+        }
+    }
+
     /// <summary>The own info: who is logged in.</summary>
     public void OnSelf(string name, long nowMs)
     {
@@ -168,7 +199,11 @@ public sealed class CounterTracker
             {
                 _pending = null;
                 _values = list;
-                if (_owner != name) _pets = null; // entering an instance brings the counters again, not the pets
+                if (_owner != name)
+                {
+                    _pets = null; // entering an instance brings the counters again, not the pets
+                    _shop.Clear(); // every character has its own shop
+                }
                 _owner = name;
                 _complete = true;
                 publish = true;
@@ -179,6 +214,7 @@ public sealed class CounterTracker
                 _complete = false;
                 _values = new Dictionary<uint, KitCounter>();
                 _pets = null;
+                _shop.Clear();
             }
             // the pets of this log-in (an old one, e.g. from before a missed own info, is not this character's)
             if (_pendingPets is { } pets)
@@ -202,7 +238,7 @@ public sealed class CounterTracker
     {
         if (_owner is not { } owner) return;
         var now = new KitCounters(owner, new Dictionary<uint, KitCounter>(_values), nowMs, ++_version, _complete,
-            _pets, _pets is null ? 0 : _petsMs);
+            _pets, _pets is null ? 0 : _petsMs, _shop.Count == 0 ? null : _shop.Values.OrderBy(p => p.Page).ToList(), _shopMs);
         _byCharacter[owner] = now;
         _current = now;
     }

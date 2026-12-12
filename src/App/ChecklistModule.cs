@@ -24,6 +24,7 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
     private ChecklistForm? _form;
     private PetsForm? _pets;
     private CharacterOverlay? _overlay;
+    private PetShopOverlay? _shop;
     private System.Windows.Forms.Timer? _timer;
     /// <summary>Version of the counters last taken over, per character.</summary>
     private readonly Dictionary<string, int> _countersVersion = new(StringComparer.Ordinal);
@@ -35,7 +36,8 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
     public string Description =>
         "Your characters like in the Shugo app: Odyle energy, tickets and entries straight from the game, what is about to " +
         "go to waste, and what is left to do today and this week. Your own checkmarks and counters clear themselves at the " +
-        "resets. The card of the character you play sits on top of the game.";
+        "resets. The card of the character you play sits on top of the game, and at the Black Cloud Merchant a list " +
+        "shows your souls of the pets for sale.";
 
     public Image Icon { get; } = DrawIcon();
 
@@ -97,6 +99,7 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
         if (_book.ApplyResets(DateTime.UtcNow)) _book.Save();
         _actions = new ChecklistActions(_book, Current, Changed);
         if (_book.Overlay) ShowOverlay();
+        if (_book.ShopOverlay) ShowShop();
     }
 
     public void Stop()
@@ -104,6 +107,7 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
         if (!_on) return;
         _on = false;
         CloseOverlay();
+        CloseShop();
         if (_form is { } f)
         {
             _form = null;
@@ -135,6 +139,8 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
             Changed();
         }) { Checked = _book.OverlayOutsideInstances });
         items.Add(new ToolStripMenuItem("Put the overlay back at the left edge", null, (_, _) => _overlay?.ResetPosition()) { Enabled = _overlay is not null });
+        items.Add(new ToolStripMenuItem("Black Cloud Merchant: your souls of the pets for sale", null, (_, _) => ToggleShop())
+            { Checked = _book.ShopOverlay });
         items.Add(new ToolStripMenuItem("Open the data folder", null, (_, _) => KitText.Open(KitPaths.Root)));
     }
 
@@ -186,6 +192,37 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
         {
             Id = "character", Name = "Character card", Form = o, Home = o.Home, Save = o.SavePosition, HidesItself = true,
         });
+    }
+
+    private void ToggleShop()
+    {
+        if (!_on || _book is null) return;
+        _book.ShopOverlay = !_book.ShopOverlay;
+        if (_book.ShopOverlay) ShowShop();
+        else CloseShop();
+        _book.Save();
+    }
+
+    /// <summary>The list at the Black Cloud Merchant: waits hidden for the shop.</summary>
+    private void ShowShop()
+    {
+        if (_book is null || _shop is not null) return;
+        _shop = new PetShopOverlay(_book, () => _host?.Counters, () => _host?.Live ?? true);
+        var o = _shop;
+        KitOverlays.Register(new KitOverlay
+        {
+            Id = "merchant", Name = "Black Cloud Merchant", Form = o, Home = o.Home, Save = o.SavePosition, HidesItself = true,
+        });
+    }
+
+    private void CloseShop()
+    {
+        var o = _shop;
+        _shop = null;
+        if (o is null) return;
+        o.SavePosition();
+        o.Close();
+        o.Dispose();
     }
 
     private void CloseOverlay()
@@ -852,7 +889,24 @@ internal sealed class ChecklistForm : Form
             o.Close();
         }
         PetsForm.Shot(book, current, Path.ChangeExtension(png, null) + "-pets.png");
+        if (current is not null) PetShopOverlay.Shot(book, MadeUpShop(book, current), Path.ChangeExtension(png, null) + "-merchant.png");
         return 0;
+    }
+
+    /// <summary>A Black Cloud Merchant page with some of the character's pets below the highest level, a new one and a
+    /// sold-out one (for the preview).</summary>
+    private static KitCounters MadeUpShop(ChecklistBook book, string current)
+    {
+        var ch = book.Characters.First(c => c.Name == current);
+        var forSale = PetData.All.Where(p => p.Value.Item != 0).OrderBy(p => p.Key).ToList();
+        var mine = forSale.Where(p => ch.Pets.TryGetValue(p.Key, out var s) && s.Level < 3).Take(5).ToList();
+        var other = forSale.Where(p => !ch.Pets.ContainsKey(p.Key)).Take(1).ToList();
+        var top = forSale.Where(p => ch.Pets.TryGetValue(p.Key, out var s) && s.Level >= 3).Take(2).ToList();
+        var slots = mine.Concat(other).Concat(top)
+            .Select((p, i) => new KitShopSlot((uint)(120000 + i), p.Value.Item, 1, i % 4, 100_000, 90_000, i == 1)).ToList();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        return new KitCounters(current, new Dictionary<uint, KitCounter>(), now, 1,
+            Shop: [new KitShop(0x68, slots, now + 3_600_000)], ShopMs: now);
     }
 
     private static ChecklistBook MadeUp()
@@ -887,8 +941,8 @@ internal sealed class ChecklistForm : Form
             ch.Set(Id("Notes"), r.Note);
         }
         // a pet collection for the one you play: levels 1 to 3, souls on the way up
-        var pets = Enumerable.Range(0, 60).Select(i => new KitPet((uint)(1002 + i), 1 + i % 7 % 3, i % 7 % 3 == 2 ? 0 : 3 + i * 7 % 40))
-            .ToList();
+        var pets = Enumerable.Range(0, 60).Select(i => new KitPet((uint)(1002 + i), 1 + i % 7 % 3,
+            i % 7 % 3 == 2 ? 0 : (3 + i * 7) % PetFrames.SoulsToLevelUp(1 + i % 7 % 3))).ToList();
         book.TakePets("Jolan", new KitPets(1004, pets), now - 60_000L);
         return book;
     }

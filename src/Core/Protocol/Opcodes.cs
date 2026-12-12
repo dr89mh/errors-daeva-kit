@@ -16,6 +16,11 @@ public enum Frame : byte
     PlayerPosition, PlayerMove, PlayerMoveAlt, PlayerMoveVelocity,
     /// <summary>The character tracker: the pet collection (level and souls of every pet), sent at the log-in.</summary>
     Pets,
+    /// <summary>The character tracker while playing: souls a pet gained (<c>0D 90</c>), a pet reaching a level
+    /// (<c>14 90</c>) and the souls that level used up (<c>0E 90</c>).</summary>
+    PetSouls, PetLevel, PetSoulsUsed,
+    /// <summary>The character tracker: a page of a shop as you open it (<c>91 56</c>, the Black Cloud Merchant).</summary>
+    Shop,
 }
 
 /// <summary>Opcode of every frame (wire bytes "04 38" = 0x0438), one table for all modules. Built in from

@@ -172,6 +172,21 @@ internal sealed class KitApp : ApplicationContext, IKitHost
                 _counters.OnPets(body, flow.TimeMs);
                 return;
             }
+            if (kind == Frame.Shop)
+            {
+                _counters.OnShop(body, flow.TimeMs);
+                return;
+            }
+            if (kind is Frame.PetSouls or Frame.PetLevel or Frame.PetSoulsUsed)
+            {
+                _counters.OnPetChange(kind switch
+                {
+                    Frame.PetSouls => PetChange.Souls,
+                    Frame.PetLevel => PetChange.Level,
+                    _ => PetChange.SoulsUsed,
+                }, body, flow.TimeMs);
+                return;
+            }
             if (kind != Frame.Pong || !Live) return;
             pong.Clear();
             CombatDecoder.Decode(meta.Opcode, body, flow.TimeMs, pong);
@@ -269,13 +284,10 @@ internal sealed class KitApp : ApplicationContext, IKitHost
 
         if (replay is null)
         {
-            // a game menu open? (only looked at while the option is on)
+            // a game menu open? (for hiding the overlays in menus, and the Black Cloud Merchant's list)
             _overlayTimer = new System.Windows.Forms.Timer { Interval = 150 };
             _overlayTimer.Tick += (_, _) =>
-            {
-                if (KitOverlays.HideInMenus)
-                    KitOverlays.SetMenuOpen(_menuWatch.Poll(GameFront.GameInFront(), Environment.TickCount64));
-            };
+                KitOverlays.SetMenuOpen(_menuWatch.Poll(GameFront.GameInFront(), Environment.TickCount64));
             _overlayTimer.Start();
             _hotkeys = new KitHotkeys();
             for (var i = 0; i < LayoutNames.Length; i++)
@@ -312,6 +324,12 @@ internal sealed class KitApp : ApplicationContext, IKitHost
                 // the overlays the kit knows (snapping, layouts, reset), with their places
                 File.WriteAllLines(Path.ChangeExtension(path, null) + "-overlays.txt",
                     KitOverlays.All.Select(o => $"{o.Id}\t{o.Name}\t{o.Form.Bounds}\tvisible={o.Form.Visible}\thome={o.Home()}"));
+                foreach (var o in KitOverlays.All.Where(o => o.Form.Visible && o.Form.Width > 0 && o.Form.Height > 0))
+                {
+                    using var pic = new Bitmap(o.Form.Width, o.Form.Height);
+                    o.Form.DrawToBitmap(pic, new Rectangle(Point.Empty, o.Form.Size));
+                    pic.Save(Path.ChangeExtension(path, null) + $"-{o.Id}.png", System.Drawing.Imaging.ImageFormat.Png);
+                }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {

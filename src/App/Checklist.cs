@@ -107,6 +107,10 @@ internal sealed class ChecklistBook
     public bool OverlayOutsideInstances { get; set; }
     public int? OverlayX { get; set; }
     public int? OverlayY { get; set; }
+    /// <summary>At the Black Cloud Merchant: a list of the pets for sale with your souls, and where.</summary>
+    public bool ShopOverlay { get; set; } = true;
+    public int? ShopX { get; set; }
+    public int? ShopY { get; set; }
 
     /// <summary>Where it is saved; null: not saved (previews, tests).</summary>
     [JsonIgnore]
