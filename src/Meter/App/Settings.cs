@@ -31,6 +31,8 @@ public sealed class Settings
     /// <summary>"dps" per second or "total" amount as the main number of a row.</summary>
     public bool ShowTotal { get; set; }
     public bool Hidden { get; set; }
+    /// <summary>The meter shows only during fights and 30 s after (Ctrl+Alt+D shows it for 30 s in between).</summary>
+    public bool OnlyInFights { get; set; }
     /// <summary>Skill icons in the details (downloaded once from the game data CDN of NCSOFT).</summary>
     public bool SkillIcons { get; set; } = true;
     /// <summary>Boss bar under the meter title: HP left and the estimated time to kill.</summary>

@@ -58,7 +58,7 @@ At the first start the DPS meter and the raid announcer are on, the other module
 ## Using the kit
 
 - **Kit window:** one card per module with an on/off switch, buttons for the most common actions and a **⋯** menu with
-  all of the module's settings. At the bottom: **Quick bar ▾**, **Start with Windows**, **Show this window at start**,
+  all of the module's settings. At the bottom: **Quick bar ▾**, **Overlays ▾**, **Start with Windows**, **Show this window at start**,
   **Automatic updates**, **Check for updates**, **Folders ▾** and **Exit the kit**.
 - **Quick bar:** a slim, see-through bar at the top of the screen.
   - Click a module to switch it on or off. Modules that are on are lit and underlined in red.
@@ -73,6 +73,27 @@ At the first start the DPS meter and the raid announcer are on, the other module
   - A right click opens the menu with every module and its settings.
 
 Closing the window does not end the kit; use **Exit the kit** or **Exit** in the tray menu.
+
+### Overlays
+
+What all overlays share (meter, announcer, radar, ping, quick bar, character card), under **Overlays ▾** in the kit
+window and in the tray menu:
+
+- **Snap to the screen edges and to each other** (on): while you drag an overlay, it snaps to the screen's edges and to
+  the edges of the other overlays, side by side or lined up.
+- **Hide while a game menu is open** (off): AION 2 shows the mouse pointer only for a menu (inventory, map …) or while
+  Alt is held. With this on, the overlays hide while a menu is open and come back when it closes; with Alt held they
+  stay, so you can click them. The cube radar has its own option for this (on by default). Without admin rights
+  Windows hides the Alt key from the kit while the game is in front; then Alt counts as a menu too.
+- **Layouts Raid, Farm and Stream:** place the overlays, then **Save the overlays' places as "Raid"**. **Use it now**
+  or **Ctrl+Alt+F1** (Raid), **F2** (Farm), **F3** (Stream) puts them back; the meter gets its size back as well.
+- **Reset all positions** (**Ctrl+Alt+Home**): every overlay back to its first place on the main screen, for one that
+  got lost on a screen that is gone.
+
+Each overlay has its own options as well:
+
+- **DPS meter → Show only during fights (and 30 s after):** Ctrl+Alt+D shows it for 30 s in between.
+- **Character tracker → Overlay only outside dungeons and raids.**
 
 ## Moving over from the single programs
 
@@ -100,8 +121,10 @@ The kit replaces `DpsMeter.exe`, `RaidAnsager.exe` and `Cube Radar.exe`.
 | Ctrl+Shift+F11 | Cube radar | settings |
 | Ctrl+Shift+F12 | Cube radar | change zoom |
 | Ctrl+Shift+Del | Cube radar | hide the nearest cube |
+| Ctrl+Alt+F1 / F2 / F3 | Kit | put the overlays where the Raid / Farm / Stream layout has them |
+| Ctrl+Alt+Home | Kit | reset all overlay positions |
 
-The hotkeys only work while their module is on.
+The hotkeys of a module only work while it is on; the kit's own always.
 
 ## Admin rights
 

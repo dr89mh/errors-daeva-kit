@@ -51,6 +51,8 @@ internal sealed class PingModule(KitSettings settings) : IKitModule
         if (_overlay is not null) return;
         _host = host;
         _overlay = new PingOverlay(host, settings);
+        var o = _overlay;
+        KitOverlays.Register(new KitOverlay { Id = "ping", Name = "Ping", Form = o, Home = o.Home, Save = o.SavePosition });
         _overlay.Show();
     }
 
@@ -156,10 +158,16 @@ internal sealed class PingOverlay : Form
 
     private Point Place()
     {
-        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
-        var p = _settings.PingX is { } x && _settings.PingY is { } y ? new Point(x, y) : new Point(area.Right - Width - 24, area.Top + 24);
+        var p = _settings.PingX is { } x && _settings.PingY is { } y ? new Point(x, y) : Home();
         // back on a screen if that one is gone
-        return Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(new Rectangle(p, Size))) ? p : new Point(area.Right - Width - 24, area.Top + 24);
+        return Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(new Rectangle(p, Size))) ? p : Home();
+    }
+
+    /// <summary>Top right of the main screen.</summary>
+    public Point Home()
+    {
+        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
+        return new Point(area.Right - Width - 24, area.Top + 24);
     }
 
     public void ResetPosition()

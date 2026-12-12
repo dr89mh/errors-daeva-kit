@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using CubeRadar.Core.Radar;
 using CubeRadar.Core.Update;
+using DaevaKit.Kit;
 
 namespace CubeRadar.Cli;
 
@@ -72,6 +73,17 @@ internal sealed class OverlayWindow : Form
         Location = settings.OverlayX is not null && OnSomeScreen(p) ? p : DefaultLocation();
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
+        // the kit's overlay options: snapping, layouts, reset (the radar hides in menus by its own option)
+        KitOverlays.Register(new KitOverlay
+        {
+            Id = "radar", Name = "Cube radar", Form = this, Home = DefaultLocation, HidesItself = true,
+            Save = () =>
+            {
+                _settings.OverlayX = Left;
+                _settings.OverlayY = Top;
+                _settings.Save();
+            },
+        });
     }
 
     /// <summary>Runs the overlay on its own UI thread; returns once the window exists.</summary>

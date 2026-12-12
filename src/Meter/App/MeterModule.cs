@@ -243,6 +243,15 @@ internal sealed class MeterModule : IKitModule, IKitCollector
             _settings.Hidden = false;
             Meter.Show();
             Meter.ApplyLock();
+            KitOverlays.Register(new KitOverlay
+            {
+                Id = "meter", Name = "DPS meter", Form = Meter, Home = Meter.Home, Resizable = true, HidesItself = true,
+                Save = () =>
+                {
+                    Meter.SaveBounds();
+                    _settings.Save();
+                },
+            });
             if (_settings.ClickThrough) _host.Notify(L.AppName, ClickThroughNote);
         }
 
@@ -299,7 +308,41 @@ internal sealed class MeterModule : IKitModule, IKitCollector
         }
 
         // the core ticks the engine (also while the meter is off)
-        private void OnTick() => TestShot();
+        private void OnTick()
+        {
+            TestShot();
+            ApplyVisibility();
+        }
+
+        private const long ShowAfterFightMs = 30_000;
+        private long _fightSeenMs = long.MinValue / 2, _peekUntilMs = Environment.TickCount64 + ShowAfterFightMs;
+        /// <summary>The details were open when a game menu hid the meter: back with it.</summary>
+        private bool _detailBack;
+
+        /// <summary>Shown unless hidden with Ctrl+Alt+D; with "only during fights" also hidden outside fights (30 s after
+        /// the last one, Ctrl+Alt+D shows it for 30 s), and hidden while a game menu is open (kit option).</summary>
+        private void ApplyVisibility()
+        {
+            var now = Environment.TickCount64;
+            if (Engine.InFight) _fightSeenMs = now;
+            var fights = !_settings.OnlyInFights || now - _fightSeenMs < ShowAfterFightMs || now < _peekUntilMs || _detail.Visible;
+            var menu = KitOverlays.Hidden && !_menu.Visible;
+            var show = !_settings.Hidden && fights && !menu;
+            if (show == Meter.Visible) return;
+            if (show)
+            {
+                Meter.Show();
+                Meter.Refresh(force: true);
+                if (_detailBack) _detail.Show();
+                _detailBack = false;
+            }
+            else
+            {
+                Meter.Hide();
+                _detailBack = menu && _detail.Visible;
+                _detail.Hide();
+            }
+        }
 
         // ----- actions -----------------------------------------------------------------------------------------------
 
@@ -309,13 +352,22 @@ internal sealed class MeterModule : IKitModule, IKitCollector
             {
                 Meter.Hide();
                 _detail.Hide();
+                _peekUntilMs = 0;
             }
             else
             {
                 Meter.Show();
                 Meter.Refresh(force: true);
+                _peekUntilMs = Environment.TickCount64 + ShowAfterFightMs; // "only during fights": a look in between
             }
             _settings.Hidden = !Meter.Visible;
+        }
+
+        private void ToggleOnlyInFights()
+        {
+            _settings.OnlyInFights = !_settings.OnlyInFights;
+            _peekUntilMs = Environment.TickCount64 + ShowAfterFightMs; // not gone the moment it is switched on
+            _settings.Save();
         }
 
         /// <summary>DPS test on a dummy (0 = cancel): the meter follows it.</summary>
@@ -516,6 +568,7 @@ internal sealed class MeterModule : IKitModule, IKitCollector
             items.Add(Item("Lock in place (no moving or resizing)", ToggleLock, _settings.Locked));
             items.Add(Item("Click-through (clicks go to the game)", ToggleClickThrough, _settings.ClickThrough,
                 L.T("Ctrl+Alt+L", "Strg+Alt+L")));
+            items.Add(Item("Show only during fights (and 30 s after)", ToggleOnlyInFights, _settings.OnlyInFights));
             items.Add(Choice(L.T("Opacity", "Deckkraft"), new[] { 100, 90, 80, 70, 60, 50, 40 }.Select(v => ($"{v} %", v)),
                 _settings.Opacity, v => _settings.Opacity = v));
             items.Add(Choice(L.T("Text size", "Textgröße"),

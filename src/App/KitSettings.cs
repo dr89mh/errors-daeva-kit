@@ -44,6 +44,15 @@ internal sealed class KitSettings
     public int? PingY { get; set; }
     public bool PingLocked { get; set; }
 
+    /// <summary>Overlays snap to the screen edges and to each other while dragged.</summary>
+    public bool SnapOverlays { get; set; } = true;
+
+    /// <summary>Overlays hide while a game menu is open (the radar has its own option for this).</summary>
+    public bool HideOverlaysInMenus { get; set; }
+
+    /// <summary>Saved overlay layouts: name ("Raid", "Farm", "Stream") → overlay id → place.</summary>
+    public Dictionary<string, Dictionary<string, OverlayPlace>> Layouts { get; set; } = new();
+
     public bool Enabled(string id, bool fallback) => Modules.TryGetValue(id, out var on) ? on : fallback;
 
     public static KitSettings Load()

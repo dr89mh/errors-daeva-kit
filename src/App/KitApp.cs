@@ -50,6 +50,12 @@ internal sealed class KitApp : ApplicationContext, IKitHost
     /// <summary>Does the opcode table still fit the game (a patch may move the opcodes)?</summary>
     private readonly OpcodeHealth _health = new();
     private bool _healthTold;
+    /// <summary>The zone the game loaded last (0: none yet).</summary>
+    private volatile uint _zone;
+    /// <summary>Overlays: is a game menu open (every 150 ms, live only)?</summary>
+    private readonly GameMenuWatch _menuWatch = new();
+    private System.Windows.Forms.Timer? _overlayTimer;
+    private KitHotkeys? _hotkeys;
     private bool _exiting;
 
     public static int Run(KitSettings settings, ReplayRequest? replay, bool afterUpdate, bool minimized)
@@ -149,6 +155,7 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         {
             var kind = Op.KindOf(meta.Opcode);
             _health.OnFrame(meta.Opcode, kind);
+            if (kind == Frame.Zone && body.Length >= 4) _zone = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(body);
             if (CatchUpBuffer.Wants(kind)) _catchUp.OnFrame(kind, meta.Opcode, body, flow.TimeMs);
             if (kind is Frame.SelfInfo or Frame.CombatPower)
             {
@@ -188,6 +195,12 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         };
         _hub = new HubForm(this, _modules, _settings);
         _bar = new QuickBar(this, _modules, _settings);
+        KitOverlays.Snap = _settings.SnapOverlays;
+        KitOverlays.HideInMenus = _settings.HideOverlaysInMenus;
+        KitOverlays.Register(new KitOverlay
+        {
+            Id = "bar", Name = "Quick bar", Form = _bar, Home = _bar.Home, Save = _bar.SavePosition, HidesItself = true,
+        });
 
         // modules that read the game also while they are off (a replay with --only: just the modules asked for)
         foreach (var m in _modules)
@@ -249,6 +262,25 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         _timer.Tick += (_, _) => OnTick();
         _timer.Start();
 
+        if (replay is null)
+        {
+            // a game menu open? (only looked at while the option is on)
+            _overlayTimer = new System.Windows.Forms.Timer { Interval = 150 };
+            _overlayTimer.Tick += (_, _) =>
+            {
+                if (KitOverlays.HideInMenus)
+                    KitOverlays.SetMenuOpen(_menuWatch.Poll(GameFront.GameInFront(), Environment.TickCount64));
+            };
+            _overlayTimer.Start();
+            _hotkeys = new KitHotkeys();
+            for (var i = 0; i < LayoutNames.Length; i++)
+            {
+                var name = LayoutNames[i];
+                _hotkeys.Register(100 + i, Keys.F1 + i, () => UseLayout(name));
+            }
+            _hotkeys.Register(110, Keys.Home, ResetOverlayPositions);
+        }
+
         if (replay is not null || (!minimized && _settings.ShowWindowAtStart)) _hub.Show();
         if (replay is not null && Environment.GetEnvironmentVariable("DAEVAKIT_TEST_SHOT") is { Length: > 0 } shot) TestShot(shot);
     }
@@ -272,6 +304,9 @@ internal sealed class KitApp : ApplicationContext, IKitHost
                 using var bar = new Bitmap(_bar.Width, _bar.Height);
                 _bar.DrawToBitmap(bar, new Rectangle(Point.Empty, _bar.Size));
                 bar.Save(Path.ChangeExtension(path, null) + "-bar.png", System.Drawing.Imaging.ImageFormat.Png);
+                // the overlays the kit knows (snapping, layouts, reset), with their places
+                File.WriteAllLines(Path.ChangeExtension(path, null) + "-overlays.txt",
+                    KitOverlays.All.Select(o => $"{o.Id}\t{o.Name}\t{o.Form.Bounds}\tvisible={o.Form.Visible}\thome={o.Home()}"));
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -453,6 +488,8 @@ internal sealed class KitApp : ApplicationContext, IKitHost
 
     public KitCounters? Counters => _counters.Current;
 
+    public uint Zone => _zone;
+
     public IReadOnlyList<KitCounters> AllCounters => _counters.All;
 
     public bool CaptureProblem
@@ -593,6 +630,10 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         bar.DropDown.Renderer = _menu.Renderer;
         FillBarMenu(bar.DropDownItems);
         _menu.Items.Add(bar);
+        var overlays = new ToolStripMenuItem("Overlays");
+        overlays.DropDown.Renderer = _menu.Renderer;
+        FillOverlayMenu(overlays.DropDownItems);
+        _menu.Items.Add(overlays);
         _menu.Items.Add(Item("Start with Windows", () => SetAutostart(!Autostart), Autostart));
         FillUpdateMenu(_menu.Items);
         _menu.Items.Add(Item("Report a problem …", () => ReportProblem()));
@@ -625,6 +666,58 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         items.Add(new ToolStripSeparator());
         items.Add(new ToolStripMenuItem("Reset the bar's position (top of the screen)", null, (_, _) => _bar.ResetPosition()));
     }
+
+    /// <summary>The saved overlay layouts, with their hotkeys Ctrl+Alt+F1 … F3.</summary>
+    public static readonly string[] LayoutNames = ["Raid", "Farm", "Stream"];
+
+    /// <summary>The overlays' options and layouts, for the tray menu and the kit window.</summary>
+    public void FillOverlayMenu(ToolStripItemCollection items)
+    {
+        items.Add(new ToolStripMenuItem("Snap to the screen edges and to each other", null, (_, _) =>
+        {
+            _settings.SnapOverlays = KitOverlays.Snap = !_settings.SnapOverlays;
+            _settings.Save();
+        }) { Checked = _settings.SnapOverlays });
+        items.Add(new ToolStripMenuItem("Hide while a game menu is open (mouse pointer visible)", null, (_, _) =>
+        {
+            _settings.HideOverlaysInMenus = KitOverlays.HideInMenus = !_settings.HideOverlaysInMenus;
+            if (!KitOverlays.HideInMenus) KitOverlays.SetMenuOpen(false); // shows what was hidden
+            _settings.Save();
+        }) { Checked = _settings.HideOverlaysInMenus });
+        items.Add(new ToolStripSeparator());
+        for (var i = 0; i < LayoutNames.Length; i++)
+        {
+            var name = LayoutNames[i];
+            var saved = _settings.Layouts.TryGetValue(name, out var layout) && layout.Count > 0;
+            var item = new ToolStripMenuItem($"{name} layout");
+            item.DropDownItems.Add(new ToolStripMenuItem(saved ? $"Use it now (Ctrl+Alt+F{i + 1})" : "Use it now (not saved yet)", null,
+                (_, _) => UseLayout(name)) { Enabled = saved });
+            item.DropDownItems.Add(new ToolStripMenuItem($"Save the overlays' places as \"{name}\"", null, (_, _) => SaveLayout(name)));
+            items.Add(item);
+        }
+        items.Add(new ToolStripSeparator());
+        items.Add(new ToolStripMenuItem("Reset all positions (Ctrl+Alt+Home)", null, (_, _) => ResetOverlayPositions()));
+    }
+
+    private void SaveLayout(string name)
+    {
+        var places = KitOverlays.Places();
+        _settings.Layouts[name] = places;
+        _settings.Save();
+        Notify($"{name} layout saved", $"The places of {places.Count} overlay(s). Ctrl+Alt+F{Array.IndexOf(LayoutNames, name) + 1} puts them back.");
+    }
+
+    private void UseLayout(string name)
+    {
+        if (!_settings.Layouts.TryGetValue(name, out var layout) || layout.Count == 0)
+        {
+            Notify($"No {name} layout yet", "Place the overlays, then save them as a layout (kit window → Overlays).");
+            return;
+        }
+        KitOverlays.Apply(layout);
+    }
+
+    private void ResetOverlayPositions() => KitOverlays.ResetAll();
 
     public bool AutoUpdate => _settings.AutoUpdate;
 
@@ -710,6 +803,8 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         if (_exiting) return;
         _exiting = true;
         _timer.Stop();
+        _overlayTimer?.Stop();
+        _hotkeys?.Dispose();
         _cts.Cancel();
         _sniffer?.Stop();
         _updater?.Dispose();

@@ -123,8 +123,13 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
     {
         items.Clear();
         if (!_on || _book is null) return;
-        items.Add(new ToolStripMenuItem("Open the checklist", null, (_, _) => Open()));
+        items.Add(new ToolStripMenuItem("Open the character tracker", null, (_, _) => Open()));
         items.Add(new ToolStripMenuItem("Overlay in the game", null, (_, _) => ToggleOverlay()) { Checked = _book.Overlay });
+        items.Add(new ToolStripMenuItem("Overlay only outside dungeons and raids", null, (_, _) =>
+        {
+            _book.OverlayOutsideInstances = !_book.OverlayOutsideInstances;
+            Changed();
+        }) { Checked = _book.OverlayOutsideInstances });
         items.Add(new ToolStripMenuItem("Put the overlay back at the left edge", null, (_, _) => _overlay?.ResetPosition()) { Enabled = _overlay is not null });
         items.Add(new ToolStripMenuItem("Open the data folder", null, (_, _) => KitText.Open(KitPaths.Root)));
     }
@@ -156,7 +161,13 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
     private void ShowOverlay()
     {
         if (_book is null || _actions is null || _overlay is not null) return;
-        _overlay = new CharacterOverlay(_book, _actions, Current, () => _host?.Live ?? true, Open, ToggleOverlay);
+        _overlay = new CharacterOverlay(_book, _actions, Current, () => _host?.Live ?? true,
+            () => KitZones.IsInstance(_host?.Zone ?? 0), Open, ToggleOverlay);
+        var o = _overlay;
+        KitOverlays.Register(new KitOverlay
+        {
+            Id = "character", Name = "Character card", Form = o, Home = o.Home, Save = o.SavePosition, HidesItself = true,
+        });
     }
 
     private void CloseOverlay()
@@ -810,7 +821,7 @@ internal sealed class ChecklistForm : Form
         }
         book.OverlayX = -4000;
         book.OverlayY = 0;
-        using (var o = new CharacterOverlay(book, actions, () => current, () => false, () => { }, () => { }))
+        using (var o = new CharacterOverlay(book, actions, () => current, () => false, () => false, () => { }, () => { }))
         {
             o.RefreshCard();
             using var bmp = new Bitmap(o.Width, o.Height);
@@ -894,6 +905,7 @@ internal sealed class CharacterOverlay : Form
     private readonly ChecklistActions _actions;
     private readonly Func<string?> _current;
     private readonly Func<bool> _live;
+    private readonly Func<bool> _inInstance;
     private readonly Action _open;
     private readonly Action _hide;
     private readonly CardPainter _paint;
@@ -907,12 +919,14 @@ internal sealed class CharacterOverlay : Form
     private Point _grab;
     private bool _dragging;
 
-    public CharacterOverlay(ChecklistBook book, ChecklistActions actions, Func<string?> current, Func<bool> live, Action open, Action hide)
+    public CharacterOverlay(ChecklistBook book, ChecklistActions actions, Func<string?> current, Func<bool> live,
+        Func<bool> inInstance, Action open, Action hide)
     {
         _book = book;
         _actions = actions;
         _current = current;
         _live = live;
+        _inInstance = inInstance;
         _open = open;
         _hide = hide;
         FormBorderStyle = FormBorderStyle.None;
@@ -972,15 +986,24 @@ internal sealed class CharacterOverlay : Form
 
     private void UpdateVisibility()
     {
-        var show = _book.Overlay && _card is not null && (!_live() || GameFront.GameOrKitInFront() || _menu.Visible || _dragging);
+        // in the game: only while it is in front, not while one of its menus is open, and if wished not in instances
+        var overGame = !_live() || GameFront.GameOrKitInFront() && !KitOverlays.Hidden &&
+            !(_book.OverlayOutsideInstances && _inInstance());
+        var show = _book.Overlay && _card is not null && (overGame || _menu.Visible || _dragging);
         if (show && !Visible) Show();
         else if (!show && Visible) Hide();
     }
 
-    private Point Place()
+    /// <summary>The left edge of the main screen, a quarter down.</summary>
+    public Point Home()
     {
         var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
-        var home = new Point(area.X + _paint.D(8), area.Y + area.Height / 4);
+        return new Point(area.X + _paint.D(8), area.Y + area.Height / 4);
+    }
+
+    private Point Place()
+    {
+        var home = Home();
         var p = _book.OverlayX is { } x && _book.OverlayY is { } y ? new Point(x, y) : home;
         if (p.X <= -4000) return p; // a preview
         // back on a screen if that one is gone

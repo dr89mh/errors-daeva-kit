@@ -21,6 +21,9 @@
     <Compile Include="..\..\src\App\CharacterSummary.cs" Link="App\CharacterSummary.cs" />
     <Compile Include="..\..\src\Kit\GameCounters.cs" Link="Kit\GameCounters.cs" />
     <Compile Include="..\..\src\Kit\KitShare.cs" Link="Kit\KitShare.cs" />
+    <Compile Include="..\..\src\Kit\GameMenuWatch.cs" Link="Kit\GameMenuWatch.cs" />
+    <Compile Include="..\..\src\Kit\KitZones.cs" Link="Kit\KitZones.cs" />
+    <Compile Include="..\..\src\Kit\OverlaySnap.cs" Link="Kit\OverlaySnap.cs" />
     <Compile Include="..\..\src\App\SharedCommand.cs" Link="App\SharedCommand.cs" />
     <!-- The meter's engine (fights, buff spans, uptime) and its decoder: no Windows dependency. -->
     <Compile Include="..\..\src\Meter\Meter\*.cs" Link="Meter\%(Filename)%(Extension)" />

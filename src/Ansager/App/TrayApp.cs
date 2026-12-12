@@ -127,6 +127,11 @@ internal sealed class AnsagerModule : IKitModule
             Pipe.FlowLocked += _ => _connected = true;
 
             _overlay = new OverlayForm(_settings);
+            var o = _overlay;
+            KitOverlays.Register(new KitOverlay
+            {
+                Id = "announcer", Name = "Raid announcer", Form = o, Home = o.Home, Save = o.SavePosition, Shows = () => o.MoveMode,
+            });
             _overlay.Show();
             CheckVoice();
 

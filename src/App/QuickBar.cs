@@ -183,9 +183,7 @@ internal sealed class QuickBar : Form
         _dragging = false;
         if (dragged)
         {
-            _settings.BarX = Left;
-            _settings.BarY = Top;
-            _settings.Save();
+            SavePosition();
             return;
         }
         var hit = HitTest(e.Location);
@@ -247,6 +245,20 @@ internal sealed class QuickBar : Form
         Location = Place();
     }
 
+    /// <summary>Top middle of the main screen.</summary>
+    public Point Home()
+    {
+        var screen = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+        return new Point(screen.Left + (screen.Width - Width) / 2, screen.Top);
+    }
+
+    public void SavePosition()
+    {
+        _settings.BarX = Left;
+        _settings.BarY = Top;
+        _settings.Save();
+    }
+
     /// <summary>Show or hide by the mode; called every 300 ms.</summary>
     private void Tick()
     {
@@ -257,6 +269,7 @@ internal sealed class QuickBar : Form
             ModeAlways => true,
             _ => GameFront.GameOrKitInFront() || _menu.Visible || _dragging,
         };
+        if (KitOverlays.Hidden && !_menu.Visible && !_dragging) show = false; // a game menu is open
         if (show && !Visible) Show();
         else if (!show && Visible) Hide();
         if (Visible) Invalidate();

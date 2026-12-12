@@ -98,6 +98,8 @@ internal sealed class ChecklistBook
     public int WindowVersion { get; set; }
     /// <summary>The card of the logged-in character on top of the game (like the Shugo app's overlay), and where.</summary>
     public bool Overlay { get; set; } = true;
+    /// <summary>The overlay hides in dungeons, raids and other instances.</summary>
+    public bool OverlayOutsideInstances { get; set; }
     public int? OverlayX { get; set; }
     public int? OverlayY { get; set; }
 

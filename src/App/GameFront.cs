@@ -10,11 +10,16 @@ internal static class GameFront
     private static int _lastPid = -1;
     private static bool _lastPidIsGame;
 
-    public static bool GameOrKitInFront()
+    public static bool GameOrKitInFront() => InFront(kitCounts: true);
+
+    /// <summary>The game's own window is in front (not the kit's).</summary>
+    public static bool GameInFront() => InFront(kitCounts: false);
+
+    private static bool InFront(bool kitCounts)
     {
         GetWindowThreadProcessId(GetForegroundWindow(), out var pid);
         if (pid == 0) return false;
-        if (pid == Environment.ProcessId) return true;
+        if (pid == Environment.ProcessId) return kitCounts;
         if (pid != _lastPid)
         {
             _lastPid = (int)pid;

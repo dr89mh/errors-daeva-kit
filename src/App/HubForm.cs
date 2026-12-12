@@ -126,6 +126,15 @@ internal sealed class HubForm : Form
             menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
             menu.Show((Control)b!, new Point(0, ((Control)b!).Height));
         }));
+        _footer.Controls.Add(Btn("Overlays ▾", (b, _) =>
+        {
+            var menu = Theme.Menu();
+            _kit.FillOverlayMenu(menu.Items);
+            foreach (var item in menu.Items.OfType<ToolStripMenuItem>().Where(i => i.HasDropDownItems))
+                item.DropDown.Renderer = menu.Renderer;
+            menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
+            menu.Show((Control)b!, new Point(0, ((Control)b!).Height));
+        }));
         _footer.Controls.Add(Check("Start with Windows", _kit.Autostart, on => _kit.SetAutostart(on)));
         _footer.Controls.Add(Check("Show this window at start", _settings.ShowWindowAtStart, on =>
         {

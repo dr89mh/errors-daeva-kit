@@ -5,6 +5,7 @@ using System.Drawing.Text;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using DaevaKit.Kit;
 using RaidAnsager.Engine;
 
 namespace RaidAnsager.App;
@@ -33,12 +34,26 @@ internal sealed class OverlayForm : Form
         StartPosition = FormStartPosition.Manual;
         TopMost = true;
         Text = "Raid announcer overlay";
-        var screen = Screen.PrimaryScreen!.WorkingArea;
         var w = (int)(Width0 * settings.Scale);
+        Size = new Size(w, 40);
         Location = settings.OverlayX >= 0 && OnSomeScreen(settings.OverlayX, settings.OverlayY)
             ? new Point(settings.OverlayX, settings.OverlayY)
-            : new Point(screen.Left + (screen.Width - w) / 2, screen.Top + screen.Height / 6);
-        Size = new Size(w, 40);
+            : Home();
+    }
+
+    /// <summary>The middle of the main screen, a sixth down.</summary>
+    public Point Home()
+    {
+        var screen = Screen.PrimaryScreen!.WorkingArea;
+        return new Point(screen.Left + (screen.Width - Width) / 2, screen.Top + screen.Height / 6);
+    }
+
+    public void SavePosition()
+    {
+        _settings.OverlayX = Left;
+        _settings.OverlayY = Top;
+        _settings.Save();
+        _lastSignature = "";
     }
 
     private const int Width0 = 460;
@@ -66,12 +81,7 @@ internal sealed class OverlayForm : Form
             _moveMode = value;
             var ex = GetWindowLong(Handle, GWL_EXSTYLE);
             SetWindowLong(Handle, GWL_EXSTYLE, value ? ex & ~WS_EX_TRANSPARENT : ex | WS_EX_TRANSPARENT);
-            if (!value)
-            {
-                _settings.OverlayX = Left;
-                _settings.OverlayY = Top;
-                _settings.Save();
-            }
+            if (!value) SavePosition();
             _lastSignature = "";
         }
     }

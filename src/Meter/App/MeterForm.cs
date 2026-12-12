@@ -95,6 +95,13 @@ internal sealed class MeterForm : Form
         return r;
     }
 
+    /// <summary>The right edge of the main screen, a quarter down.</summary>
+    public Point Home()
+    {
+        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
+        return new Point(area.Right - Width - 24, area.Top + area.Height / 4);
+    }
+
     public void SaveBounds()
     {
         if (WindowState != FormWindowState.Normal) return;

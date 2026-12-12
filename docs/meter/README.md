@@ -196,7 +196,8 @@ tabs, players and buttons still work.
 
 In the menu: *Show meter* / *Hide meter*, *New fight*, *Clear all fights*, *Copy summary* (the top 12 rows of the tab
 as text), *Raid analysis (pull by pull, strengths and weaknesses) …*, *History and personal bests …*, *Lock in place (no moving
-or resizing)*, *Click-through (clicks go to the game)*, *Opacity* (100 % to 40 %), *Text size* (80 % to 150 %), *Fight ends after* (4 to 30 s without a hit, 8 s by
+or resizing)*, *Click-through (clicks go to the game)*, *Show only during fights (and 30 s after; Ctrl+Alt+D shows the meter for 30 s in
+between)*, *Opacity* (100 % to 40 %), *Text size* (80 % to 150 %), *Fight ends after* (4 to 30 s without a hit, 8 s by
 default), *Boss bar (HP and time to kill)*, *Enrage bar (kill in time? Ludra: 10 min)*, *Time to kill from the DPS
 of*, *Boss fights: % of the boss's max HP (loot needs 5 %)*, *Current DPS (last 5 s, light blue)*, *Streamer mode (no
 player names)* and *Skill icons in the details*. The menu inside the meter also has *Errors Daeva Kit …* (opens the kit window) and *Switch the DPS meter
