@@ -167,6 +167,11 @@ internal sealed class KitApp : ApplicationContext, IKitHost
                 _counters.OnFrame(kind == Frame.Counters, body, flow.TimeMs);
                 return;
             }
+            if (kind == Frame.Pets)
+            {
+                _counters.OnPets(body, flow.TimeMs);
+                return;
+            }
             if (kind != Frame.Pong || !Live) return;
             pong.Clear();
             CombatDecoder.Decode(meta.Opcode, body, flow.TimeMs, pong);

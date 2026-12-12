@@ -42,6 +42,12 @@ At the first start the DPS meter and the raid announcer are on, the other module
   module is switched off, so the cards are complete when you open them. A kit started in the middle of the game gets
   only the changes; the card then says "Some values as of …" until you change character once (or enter an instance),
   which brings the whole list again.
+- **Pets:** the game sends a character's pet collection when it logs in. **Pets** (at the top of the window, or in the
+  module's menu) lists every pet with its level and the souls gathered towards the next level; the pet out now is gold,
+  pets at the highest level are grey. **Only pets that can still level up** leaves those out. Click a column to sort,
+  e.g. by souls. The game sends numbers, not names, and no public list links the two yet: the kit shows
+  "Pet 1002" and so on. `%APPDATA%\DaevaKit\pets.json`
+  (`{ "pets": { "1002": { "name": "…", "genus": "…", "from": "…" } } }`) gives them names without a new kit.
 - **Other dungeons:** run the dungeon, then right-click a line → **From the game**. The counters that changed last are
   at the top (e.g. `1 → 0, 3 min ago`); pick the one that matches.
 - Resets: daily at 07:00 UTC, weekly on Wednesday at 07:00 UTC.

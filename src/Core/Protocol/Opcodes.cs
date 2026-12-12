@@ -14,6 +14,8 @@ public enum Frame : byte
     /// and opened, a position record of a targeted skill, players leaving the view and players' positions and moves.</summary>
     Heartbeat, MapLoad, Teleport, ObjectSpawn, ObjectRemoved, OpenStart, OpenDone, Target, PlayerRemoved,
     PlayerPosition, PlayerMove, PlayerMoveAlt, PlayerMoveVelocity,
+    /// <summary>The character tracker: the pet collection (level and souls of every pet), sent at the log-in.</summary>
+    Pets,
 }
 
 /// <summary>Opcode of every frame (wire bytes "04 38" = 0x0438), one table for all modules. Built in from

@@ -22,6 +22,7 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
     private bool _on;
     private ChecklistActions? _actions;
     private ChecklistForm? _form;
+    private PetsForm? _pets;
     private CharacterOverlay? _overlay;
     private System.Windows.Forms.Timer? _timer;
     /// <summary>Version of the counters last taken over, per character.</summary>
@@ -110,6 +111,8 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
             f.Close();
             f.Dispose();
         }
+        _pets?.Close();
+        _pets = null;
         _book?.Save();
         _actions = null;
     }
@@ -124,6 +127,7 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
         items.Clear();
         if (!_on || _book is null) return;
         items.Add(new ToolStripMenuItem("Open the character tracker", null, (_, _) => Open()));
+        items.Add(new ToolStripMenuItem("Pets of your characters …", null, (_, _) => OpenPets()));
         items.Add(new ToolStripMenuItem("Overlay in the game", null, (_, _) => ToggleOverlay()) { Checked = _book.Overlay });
         items.Add(new ToolStripMenuItem("Overlay only outside dungeons and raids", null, (_, _) =>
         {
@@ -141,12 +145,26 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
         if (_book is null || _actions is null) return;
         if (_form is null || _form.IsDisposed)
         {
-            _form = new ChecklistForm(_book, _actions, Current, ToggleOverlay);
+            _form = new ChecklistForm(_book, _actions, Current, ToggleOverlay, OpenPets);
             _form.FormClosed += (_, _) => _form = null;
         }
         _form.Show();
         if (_form.WindowState == FormWindowState.Minimized) _form.WindowState = FormWindowState.Normal;
         _form.Activate();
+    }
+
+    private void OpenPets()
+    {
+        if (!_on || _book is null) return;
+        if (_pets is null || _pets.IsDisposed)
+        {
+            PetData.Reload(); // a pets.json of your own may be new
+            _pets = new PetsForm(_book, Current);
+            _pets.FormClosed += (_, _) => _pets = null;
+        }
+        _pets.Show();
+        if (_pets.WindowState == FormWindowState.Minimized) _pets.WindowState = FormWindowState.Normal;
+        _pets.Activate();
     }
 
     private void ToggleOverlay()
@@ -194,14 +212,17 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
     {
         if (_book is null) return;
         var changed = _book.ApplyResets(DateTime.UtcNow);
+        var pets = false;
         if (_host?.Character is { } c && _book.Seen(c.Name, c.Class, c.Power)) changed = true;
         foreach (var k in _host?.AllCounters ?? [])
         {
             if (_countersVersion.TryGetValue(k.Character, out var v) && v == k.Version) continue;
             _countersVersion[k.Character] = k.Version;
             if (_book.TakeCounters(k.Character, k.Values, k.SeenMs, k.Complete)) changed = true;
+            if (k.Pets is { } collection && _book.TakePets(k.Character, collection, k.PetsMs)) changed = pets = true;
         }
         if (changed) _book.Save();
+        if (pets) _pets?.RefreshPets();
         if (!_on) return;
         _form?.RefreshCards();
         _overlay?.RefreshCard();
@@ -723,7 +744,7 @@ internal sealed class ChecklistForm : Form
     private readonly CardsView _view;
     private readonly Button _overlay;
 
-    public ChecklistForm(ChecklistBook book, ChecklistActions actions, Func<string?> current, Action toggleOverlay)
+    public ChecklistForm(ChecklistBook book, ChecklistActions actions, Func<string?> current, Action toggleOverlay, Action openPets)
     {
         _book = book;
         Text = "Character tracker – " + KitText.AppName;
@@ -750,6 +771,7 @@ internal sealed class ChecklistForm : Form
         top.Controls.Add(Btn("+ Line", (_, _) => actions.AddRow(this)));
         _overlay = Btn("", (_, _) => toggleOverlay());
         top.Controls.Add(_overlay);
+        top.Controls.Add(Btn("Pets", (_, _) => openPets()));
         top.Controls.Add(new Label
         {
             AutoSize = true, ForeColor = Theme.Dim, Margin = new Padding(D(10), D(7), 0, 0), UseMnemonic = false,
@@ -809,7 +831,7 @@ internal sealed class ChecklistForm : Form
         }
         (book.WindowX, book.WindowY, book.WindowW, book.WindowH, book.WindowVersion) = (-4000, 0, 1010, 860, 2);
         var actions = new ChecklistActions(book, () => current, () => { });
-        using (var f = new ChecklistForm(book, actions, () => current, () => { }) { Quiet = true, ShowInTaskbar = false })
+        using (var f = new ChecklistForm(book, actions, () => current, () => { }, () => { }) { Quiet = true, ShowInTaskbar = false })
         {
             f.Location = new Point(-4000, 0); // off every screen, without taking the focus
             f.Show();
@@ -829,6 +851,7 @@ internal sealed class ChecklistForm : Form
             bmp.Save(Path.ChangeExtension(png, null) + "-overlay.png", System.Drawing.Imaging.ImageFormat.Png);
             o.Close();
         }
+        PetsForm.Shot(book, current, Path.ChangeExtension(png, null) + "-pets.png");
         return 0;
     }
 
@@ -863,6 +886,10 @@ internal sealed class ChecklistForm : Form
             foreach (var d in r.Done) ch.Set(Id(d), "1");
             ch.Set(Id("Notes"), r.Note);
         }
+        // a pet collection for the one you play: levels 1 to 3, souls on the way up
+        var pets = Enumerable.Range(0, 60).Select(i => new KitPet((uint)(1002 + i), 1 + i % 7 % 3, i % 7 % 3 == 2 ? 0 : 3 + i * 7 % 40))
+            .ToList();
+        book.TakePets("Jolan", new KitPets(1004, pets), now - 60_000L);
         return book;
     }
 

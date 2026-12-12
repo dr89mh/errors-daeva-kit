@@ -8,9 +8,10 @@ public readonly record struct KitCounter(uint Id, long Count, long Bonus, long T
 
 /// <summary>The counters of a character as last sent (<see cref="SeenMs"/>: unix ms of the last change).
 /// <see cref="Version"/> grows with every change. <see cref="Complete"/>: the game's whole list came for this log-in
-/// (false when the kit started in the middle of the game: then only the changes since are in it).</summary>
+/// (false when the kit started in the middle of the game: then only the changes since are in it). <see cref="Pets"/>:
+/// the pet collection from the log-in (null if the kit did not see one), <see cref="PetsMs"/> when it came.</summary>
 public sealed record KitCounters(string Character, IReadOnlyDictionary<uint, KitCounter> Values, long SeenMs, int Version,
-    bool Complete = true);
+    bool Complete = true, KitPets? Pets = null, long PetsMs = 0);
 
 /// <summary>
 /// The game's counter frames, found in our own captures and checked against what the game showed at the same time:
@@ -105,6 +106,8 @@ public sealed class CounterTracker
     private readonly Dictionary<string, KitCounters> _byCharacter = new(StringComparer.Ordinal);
     private Dictionary<uint, KitCounter>? _pending;
     private Dictionary<uint, KitCounter> _values = new();
+    private KitPets? _pendingPets, _pets;
+    private long _pendingPetsMs, _petsMs;
     private string? _owner;
     private bool _complete;
     private int _version;
@@ -142,33 +145,64 @@ public sealed class CounterTracker
         }
     }
 
+    /// <summary>A <c>00 90</c> frame: the pet collection, which comes just before the own info of the log-in and waits
+    /// for it.</summary>
+    public void OnPets(ReadOnlySpan<byte> body, long nowMs)
+    {
+        if (!PetFrames.TryParse(body, out var pets)) return;
+        lock (_gate)
+        {
+            _pendingPets = pets;
+            _pendingPetsMs = nowMs;
+        }
+    }
+
     /// <summary>The own info: who is logged in.</summary>
     public void OnSelf(string name, long nowMs)
     {
         if (name.Length == 0) return;
         lock (_gate)
         {
+            var publish = false;
             if (_pending is { } list)
             {
                 _pending = null;
                 _values = list;
+                if (_owner != name) _pets = null; // entering an instance brings the counters again, not the pets
                 _owner = name;
                 _complete = true;
-                Publish(nowMs);
+                publish = true;
             }
             else if (_owner != name)
             {
                 _owner = name;
                 _complete = false;
                 _values = new Dictionary<uint, KitCounter>();
+                _pets = null;
             }
+            // the pets of this log-in (an old one, e.g. from before a missed own info, is not this character's)
+            if (_pendingPets is { } pets)
+            {
+                if (Math.Abs(nowMs - _pendingPetsMs) <= PetsWaitMs)
+                {
+                    _pets = pets;
+                    _petsMs = _pendingPetsMs;
+                    publish = true;
+                }
+                _pendingPets = null;
+            }
+            if (publish) Publish(nowMs);
         }
     }
+
+    /// <summary>How long a pet collection waits for the own info (they come together).</summary>
+    private const long PetsWaitMs = 120_000;
 
     private void Publish(long nowMs)
     {
         if (_owner is not { } owner) return;
-        var now = new KitCounters(owner, new Dictionary<uint, KitCounter>(_values), nowMs, ++_version, _complete);
+        var now = new KitCounters(owner, new Dictionary<uint, KitCounter>(_values), nowMs, ++_version, _complete,
+            _pets, _pets is null ? 0 : _petsMs);
         _byCharacter[owner] = now;
         _current = now;
     }

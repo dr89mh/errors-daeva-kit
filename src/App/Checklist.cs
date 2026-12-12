@@ -64,6 +64,11 @@ internal sealed class ChecklistCharacter
     /// <summary>Unix ms up to which the kit had all of the game's counters (the game's whole list at the log-in and every
     /// change after it); 0: unknown. A kit started in the middle of the game gets only the changes, which are newer.</summary>
     public long FullMs { get; set; }
+    /// <summary>The pet collection from the last log-in the kit saw: pet id → level and souls; empty if none yet.</summary>
+    public Dictionary<uint, StoredPet> Pets { get; set; } = new();
+    /// <summary>The pet out at that log-in (0: none) and when the collection came (unix ms, 0: never).</summary>
+    public uint ActivePet { get; set; }
+    public long PetsMs { get; set; }
 
     public string Get(string column) => Values.TryGetValue(column, out var v) ? v : "";
 
@@ -265,6 +270,19 @@ internal sealed class ChecklistBook
         return changed;
     }
 
+    /// <summary>The pet collection of a character from a log-in; an older one than the kit has is left out.</summary>
+    public bool TakePets(string name, KitPets pets, long seenMs)
+    {
+        if (name.Length == 0 || pets.Pets.Count == 0) return false;
+        var changed = false;
+        var ch = Character(name, ref changed);
+        if (seenMs <= ch.PetsMs) return changed;
+        ch.Pets = pets.Pets.ToDictionary(p => p.Id, p => new StoredPet { Level = p.Level, Souls = p.Souls });
+        ch.ActivePet = pets.Active;
+        ch.PetsMs = seenMs;
+        return true;
+    }
+
     /// <summary>A counter of a character (or of the account) as last seen, null if never.</summary>
     public StoredCounter? Counter(ChecklistCharacter ch, uint id) =>
         (GameCounters.IsShared(id) ? Shared : ch.Game).TryGetValue(id, out var c) ? c : null;
@@ -287,6 +305,13 @@ internal sealed class ChecklistBook
         }
         return changed;
     }
+}
+
+/// <summary>A pet of the collection: its level and the souls gathered towards the next one.</summary>
+internal sealed class StoredPet
+{
+    public int Level { get; set; }
+    public int Souls { get; set; }
 }
 
 /// <summary>A game counter as last seen (<see cref="KitCounter"/>), with when it last changed and what it was before.</summary>

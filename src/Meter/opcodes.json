@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-12",
+  "version": "2026-12-12.2",
   "comment": "Opcodes of the game frames the kit reads (DPS meter, raid announcer, cube radar, the kit's own counters), as the two bytes on the wire. The kit loads this file from GitHub (if automatic updates are on) when its version is newer than the built-in one; %APPDATA%\\DpsMeter\\opcodes.json overrides both. Names a kit does not know are skipped.",
   "opcodes": {
     "Zone": "01 40",
@@ -21,6 +21,7 @@
     "CombatPower": "56 36",
     "Counters": "0B 61",
     "Counter": "0C 61",
+    "Pets": "00 90",
     "Gone": "42 36",
     "Battle": "21 8D",
     "Heartbeat": "00 36",
