@@ -80,7 +80,9 @@ public sealed class CharacterSummaryTests
         ch.Set(book.Columns.First(c => c.Name == "Transcendence runs").Id, "4");
         var s = CharacterSummary.Build(book, ch, at);
 
-        Assert.Equal(["Daily quests", "Gift"], s.Today.Select(r => r.Label));
+        // the game's lines first: not seen yet without the frames of the day
+        Assert.Equal(["Duty Missions", "Kinah cap", "Supply: emergency", "Daily quests", "Gift"], s.Today.Select(r => r.Label));
+        Assert.All(s.Today.Take(3), r => Assert.True(r.Unknown));
         Assert.Equal(1, s.TodayDone);
         Assert.Contains(s.Week, r => r.Label == "Corridors" && r.Kind == RowKind.Check && r.Done);
         Assert.Contains(s.Week, r => r.Label == "Transcendence runs" && r.Value == "4" && r.Of == "/10" && !r.Done);
@@ -90,6 +92,65 @@ public sealed class CharacterSummaryTests
         Assert.Equal(s.Today.Count + s.Week.Count - s.TodayDone - s.WeekDone, s.LeftToDo);
         Assert.False(s.AnyEstimated);
     }
+
+    /// <summary>A character at a log-in on 12.12. 22:03 local, as the Shugo app showed it.</summary>
+    private static ChecklistBook Played(DateTime at)
+    {
+        var book = With(at, ("Hero",
+        [
+            new KitCounter(GameCounters.AscensionTrial, 2, 10, 0, 0),
+            new KitCounter(GameCounters.AbyssTime, 0, 0, 25_077_000, 22_838_000),
+            new KitCounter(GameCounters.AbyssTimeExtra, 0, 0, 10_800_000, 0),
+            new KitCounter(GameCounters.ShugoFestival, 19, 0, 0, 0),
+            new KitCounter(GameCounters.DimensionalInvasion, 6, 0, 0, 0),
+            new KitCounter(GameCounters.Nightmare, 8, 20, 0, 0),
+        ]));
+        var ms = ChecklistBook.Ms(at);
+        book.TakeDaily("Hero", new KitDaily(KinahToday: 0, KinahMs: ms, AbyssGained: 590_157, AbyssLimit: 5_500_000, AbyssMs: ms,
+            DutyDone: 5, DutyMs: ms,
+            Supply: [new KitSupply(5402214, 1, 0, ChecklistBook.Ms(U(12, 13, 7)), 10, 1), new KitSupply(5402221, 2, 0, ChecklistBook.Ms(U(12, 16, 7)), 10, 3)],
+            SupplyMs: ms));
+        return book;
+    }
+
+    [Fact]
+    public void TheDayFromTheGameAsTheShugoAppShowsIt()
+    {
+        var at = U(12, 12, 21, 3);
+        var book = Played(at);
+        var s = CharacterSummary.Build(book, book.Characters[0], at);
+        Assert.Equal(0, s.KinahToday);
+        Assert.Equal((590_157L, 5_500_000L), s.Abyss);
+        string Line(CardRow r) => $"{r.Label} {r.Value}{r.Plus}{r.Of}";
+        Assert.Equal(["Duty Missions 5/5", "Kinah cap 0/1,000,000", "Supply: emergency 1/10"], s.Today.Take(3).Select(Line));
+        Assert.Equal(["Ascension trial 2(+10)/3", "Abyss time 9h 57m(+6h 20m)/10h", "Supply: weekly 3/10"], s.Week.Take(3).Select(Line));
+        Assert.True(s.Today[0].Done);
+        Assert.False(s.Today[1].Done);
+
+        // after the daily reset: no Kinah and no missions yet, a new emergency board; the weekly one runs on
+        var next = CharacterSummary.Build(book, book.Characters[0], U(12, 13, 9));
+        Assert.Equal(["Duty Missions 0/5", "Kinah cap 0/1,000,000", "Supply: emergency 0/10"], next.Today.Take(3).Select(Line));
+        Assert.Equal("Supply: weekly 3/10", Line(next.Week[2]));
+    }
+
+    [Fact]
+    public void TheRefillIsLostWithoutRoomAndFillsUpTheTickets()
+    {
+        var at = U(12, 12, 21, 3);
+        var book = Played(at);
+        var s = CharacterSummary.Build(book, book.Characters[0], at);
+        // Shugo 19 + 3 > 21: lost; Invasion 6 + 1 = 7: full; Nightmare 8 + 2 < 15: nothing
+        Assert.Equal([("Shugo tickets", true), ("Dimension tickets", false)], s.Waste.Select(w => (w.Label, w.Lost)));
+        Assert.All(s.Waste, w => Assert.Equal(U(12, 13, 7), w.LostUtc));
+        Assert.Equal(["Shugo tickets"], CharacterSummary.AllWaste([s]).Select(x => x.Waste.Label));
+    }
+
+    [Theory]
+    [InlineData(590_157, "590.16k")]
+    [InlineData(5_500_000, "5.5M")]
+    [InlineData(1_000_000, "1M")]
+    [InlineData(980, "980")]
+    public void BigNumbersAreShort(long n, string text) => Assert.Equal(text, CharacterSummary.Compact(n));
 
     [Fact]
     public void TimesAreShortAsInTheShugoApp()

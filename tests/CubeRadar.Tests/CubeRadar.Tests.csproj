@@ -22,6 +22,7 @@
     <Compile Include="..\..\src\Kit\GameCounters.cs" Link="Kit\GameCounters.cs" />
     <Compile Include="..\..\src\Kit\GamePets.cs" Link="Kit\GamePets.cs" />
     <Compile Include="..\..\src\Kit\GameShop.cs" Link="Kit\GameShop.cs" />
+    <Compile Include="..\..\src\Kit\GameDaily.cs" Link="Kit\GameDaily.cs" />
     <Compile Include="..\..\src\Kit\KitShare.cs" Link="Kit\KitShare.cs" />
     <Compile Include="..\..\src\Kit\GameMenuWatch.cs" Link="Kit\GameMenuWatch.cs" />
     <Compile Include="..\..\src\Kit\KitZones.cs" Link="Kit\KitZones.cs" />

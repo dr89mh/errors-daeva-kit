@@ -155,6 +155,7 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         {
             var kind = Op.KindOf(meta.Opcode);
             _health.OnFrame(meta.Opcode, kind);
+            _counters.Flush(flow.TimeMs);
             if (kind == Frame.Zone && body.Length >= 4) _zone = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(body);
             if (CatchUpBuffer.Wants(kind)) _catchUp.OnFrame(kind, meta.Opcode, body, flow.TimeMs);
             if (kind is Frame.SelfInfo or Frame.CombatPower)
@@ -175,6 +176,17 @@ internal sealed class KitApp : ApplicationContext, IKitHost
             if (kind == Frame.Shop)
             {
                 _counters.OnShop(body, flow.TimeMs);
+                return;
+            }
+            if (kind is Frame.KinahToday or Frame.AbyssPoints or Frame.DutyBoard or Frame.Supply)
+            {
+                _counters.OnDaily(kind switch
+                {
+                    Frame.KinahToday => DailyKind.KinahToday,
+                    Frame.AbyssPoints => DailyKind.AbyssPoints,
+                    Frame.DutyBoard => DailyKind.DutyBoard,
+                    _ => DailyKind.Supply,
+                }, body, flow.TimeMs);
                 return;
             }
             if (kind is Frame.PetSouls or Frame.PetLevel or Frame.PetSoulsUsed)

@@ -28,6 +28,10 @@ internal sealed class CardPainter : IDisposable
     public static readonly Color PlusColor = Color.FromArgb(110, 170, 255);
     public static readonly Color Waste = Color.FromArgb(232, 84, 84);
     public static readonly Color WasteText = Color.FromArgb(255, 120, 120);
+    public static readonly Color Warn = Color.FromArgb(226, 158, 62);
+    public static readonly Color WarnText = Color.FromArgb(246, 186, 96);
+    public static readonly Color KinahColor = Color.FromArgb(214, 178, 92);
+    public static readonly Color AbyssColor = Color.FromArgb(240, 130, 40);
 
     private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
 
@@ -103,17 +107,19 @@ internal sealed class CardPainter : IDisposable
             y = EnergyBox(g, s, e, left, right, y, targets) + D(8);
         }
         if (s.Tickets.Count > 0) y = TicketChips(g, s, left, right, y, targets) + D(8);
+        if (s.KinahToday is not null || s.Abyss is not null) y = CapsBox(g, s, left, right, y) + D(8);
 
-        // what goes to waste
+        // what goes to waste at the next refill (red), what is full with it (orange)
         foreach (var w in s.Waste)
         {
             var r = new Rectangle(left, y, right - left, D(24));
             if (g is not null)
             {
-                Fill(g, r, Theme.Mix(Back, Waste, 0.17), D(5));
-                using (var bar = new SolidBrush(Waste)) g.FillRectangle(bar, r.X, r.Y + D(3), D(3), r.Height - D(6));
-                var lost = RunsRight(g, r.Right - D(8), r, ("lost in ", _small, WasteText),
-                    (CharacterSummary.Short(w.LostUtc - s.NowUtc), _smallBold, WasteText));
+                var (color, text) = w.Lost ? (Waste, WasteText) : (Warn, WarnText);
+                Fill(g, r, Theme.Mix(Back, color, 0.17), D(5));
+                using (var bar = new SolidBrush(color)) g.FillRectangle(bar, r.X, r.Y + D(3), D(3), r.Height - D(6));
+                var lost = RunsRight(g, r.Right - D(8), r, (w.Lost ? "lost in " : "full in ", _small, text),
+                    (CharacterSummary.Short(w.LostUtc - s.NowUtc), _smallBold, text));
                 Runs(g, r.X + D(10), r, lost - D(6), (w.Label, _smallBold, Theme.Text), ("  " + w.Value, _small, Theme.Dim));
             }
             y = r.Bottom + D(4);
@@ -173,6 +179,33 @@ internal sealed class CardPainter : IDisposable
             RunsRight(g, r1.Right, r1, ("refill in ", _small, Theme.Dim), (refill, _smallBold, Theme.Text));
             var full = e.FullUtc is { } f ? f.ToLocalTime().ToString("ddd HH:mm", System.Globalization.CultureInfo.InvariantCulture) : "–";
             RunsRight(g, r2.Right, r2, ("full ", _small, Theme.Dim), (full, _smallBold, Theme.Text));
+        }
+        return box.Bottom;
+    }
+
+    /// <summary>The caps: Kinah gained today of 1M (cleared by the daily reset) and the Abyss points, each with a bar.</summary>
+    private int CapsBox(Graphics? g, CharacterSummary s, int left, int right, int y)
+    {
+        var lines = new List<(string Label, long Value, long Max, Color Color)>();
+        if (s.KinahToday is { } kinah) lines.Add(("Kinah", kinah, CharacterSummary.KinahCap, KinahColor));
+        if (s.Abyss is { } abyss) lines.Add(("Abyss Points", abyss.Gained, abyss.Limit, AbyssColor));
+        var box = new Rectangle(left, y, right - left, D(8) + lines.Count * D(27));
+        if (g is null) return box.Bottom;
+        Fill(g, box, Box, D(7));
+        var ly = box.Y + D(5);
+        foreach (var (label, value, max, color) in lines)
+        {
+            var line = new Rectangle(box.X + D(10), ly, box.Width - D(20), D(16));
+            var full = max > 0 && value >= max;
+            RunsRight(g, line.Right, line, (CharacterSummary.Compact(value), _bold, full ? Theme.Live : Theme.Text),
+                ("/" + CharacterSummary.Compact(max), _small, Theme.Dim));
+            Runs(g, line.X, line, line.Right, (label, _smallBold, Theme.Text));
+            var bar = new Rectangle(line.X, line.Bottom + D(2), line.Width, D(4));
+            Fill(g, bar, Theme.Back, D(2));
+            if (max > 0 && value > 0)
+                Fill(g, new Rectangle(bar.X, bar.Y, Math.Max(D(4), (int)(bar.Width * Math.Min(1.0, value / (double)max))), bar.Height),
+                    full ? Theme.Live : color, D(2));
+            ly += D(27);
         }
         return box.Bottom;
     }

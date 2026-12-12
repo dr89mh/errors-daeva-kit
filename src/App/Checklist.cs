@@ -69,6 +69,8 @@ internal sealed class ChecklistCharacter
     /// <summary>The pet out at that log-in (0: none) and when the collection came (unix ms, 0: never).</summary>
     public uint ActivePet { get; set; }
     public long PetsMs { get; set; }
+    /// <summary>Kinah today, Abyss points, duty missions and supply as the game last sent them.</summary>
+    public StoredDaily Daily { get; set; } = new();
 
     public string Get(string column) => Values.TryGetValue(column, out var v) ? v : "";
 
@@ -274,6 +276,40 @@ internal sealed class ChecklistBook
         return changed;
     }
 
+    /// <summary>Kinah today, Abyss points, duty missions and supply of a character: the parts newer than the kit has.</summary>
+    public bool TakeDaily(string name, KitDaily d)
+    {
+        if (name.Length == 0) return false;
+        var changed = false;
+        var ch = Character(name, ref changed);
+        var s = ch.Daily;
+        if (d.KinahMs > s.KinahMs)
+        {
+            (s.KinahToday, s.KinahMs) = (d.KinahToday, d.KinahMs);
+            changed = true;
+        }
+        if (d.AbyssMs > s.AbyssMs)
+        {
+            (s.AbyssGained, s.AbyssLimit, s.AbyssMs) = (d.AbyssGained, d.AbyssLimit, d.AbyssMs);
+            changed = true;
+        }
+        if (d.DutyMs > s.DutyMs)
+        {
+            (s.DutyDone, s.DutyMs) = (d.DutyDone, d.DutyMs);
+            changed = true;
+        }
+        if (d.SupplyMs > s.SupplyMs && d.Supply is { } supply)
+        {
+            s.Supply = supply.Select(b => new StoredSupply
+            {
+                Board = b.Board, Kind = b.Kind, EndMs = b.EndMs, Requests = b.Requests, Done = b.Done,
+            }).ToList();
+            s.SupplyMs = d.SupplyMs;
+            changed = true;
+        }
+        return changed;
+    }
+
     /// <summary>The pet collection of a character from a log-in; an older one than the kit has is left out.</summary>
     public bool TakePets(string name, KitPets pets, long seenMs)
     {
@@ -332,11 +368,49 @@ internal sealed class StoredCounter
     public long Before { get; set; }
 }
 
+/// <summary>Kinah today, Abyss points, duty missions and supply of a character as the game last sent them, each with when
+/// (Unix ms, 0: never).</summary>
+internal sealed class StoredDaily
+{
+    public long KinahToday { get; set; }
+    public long KinahMs { get; set; }
+    public long AbyssGained { get; set; }
+    public long AbyssLimit { get; set; }
+    public long AbyssMs { get; set; }
+    public int DutyDone { get; set; }
+    public long DutyMs { get; set; }
+    public List<StoredSupply> Supply { get; set; } = new();
+    public long SupplyMs { get; set; }
+}
+
+/// <summary>A supply board: its kind (1 emergency, 2 weekly), when it ends (Unix ms), its requests and how many are done.</summary>
+internal sealed class StoredSupply
+{
+    public uint Board { get; set; }
+    public int Kind { get; set; }
+    public long EndMs { get; set; }
+    public int Requests { get; set; }
+    public int Done { get; set; }
+}
+
 /// <summary>What the kit knows about some of the game's counters (from our own captures; the others are listed by id).</summary>
 internal static class GameCounters
 {
     public const uint OdyleEnergy = 60000001, Nightmare = 4, ShugoFestival = 1, DimensionalInvasion = 8,
         AscensionTrial = 80000001, LudraEntry = 90000002;
+
+    /// <summary>Abyss time of the week: two time budgets (left), the first with a bonus; 10 h a week.</summary>
+    public const uint AbyssTime = 3, AbyssTimeExtra = 13;
+    public const long AbyssTimeMaxMs = 10 * 3_600_000L;
+
+    /// <summary>What the daily reset adds to a ticket (the most is a week of it).</summary>
+    public static int DailyRefill(uint id) => id switch
+    {
+        Nightmare => 2,
+        ShugoFestival => 3,
+        DimensionalInvasion => 1,
+        _ => 0,
+    };
 
     public sealed record Info(string Name, int Max);
 

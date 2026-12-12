@@ -49,7 +49,9 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
     {
         get
         {
-            if (!_on || _book is not { } b) return "off · still keeps track of your characters in the background";
+            if (!_on || _book is not { } b) return _book?.ShopOverlay == true
+                ? "off · still keeps track of your characters and shows the merchant's pets"
+                : "off · still keeps track of your characters in the background";
             var now = DateTime.UtcNow;
             var cards = b.Characters.Select(c => CharacterSummary.Build(b, c, now)).ToList();
             var waste = CharacterSummary.AllWaste(cards).Count;
@@ -75,6 +77,8 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
         _timer = new System.Windows.Forms.Timer { Interval = 2000 };
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
+        // the Black Cloud Merchant's list comes also while the tracker is switched off
+        if (_book.ShopOverlay) ShowShop();
     }
 
     public void Collect(RawCapture raw, string iface, string? desc)
@@ -84,6 +88,7 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
 
     public void Shutdown()
     {
+        CloseShop();
         _timer?.Stop();
         _timer?.Dispose();
         _timer = null;
@@ -99,7 +104,6 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
         if (_book.ApplyResets(DateTime.UtcNow)) _book.Save();
         _actions = new ChecklistActions(_book, Current, Changed);
         if (_book.Overlay) ShowOverlay();
-        if (_book.ShopOverlay) ShowShop();
     }
 
     public void Stop()
@@ -107,7 +111,6 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
         if (!_on) return;
         _on = false;
         CloseOverlay();
-        CloseShop();
         if (_form is { } f)
         {
             _form = null;
@@ -129,7 +132,14 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
     public void FillMenu(ToolStripItemCollection items)
     {
         items.Clear();
-        if (!_on || _book is null) return;
+        if (_book is null) return;
+        var merchant = new ToolStripMenuItem("Black Cloud Merchant: your souls of the pets for sale", null, (_, _) => ToggleShop())
+            { Checked = _book.ShopOverlay };
+        if (!_on)
+        {
+            items.Add(merchant); // comes also while the tracker is off
+            return;
+        }
         items.Add(new ToolStripMenuItem("Open the character tracker", null, (_, _) => Open()));
         items.Add(new ToolStripMenuItem("Pets of your characters …", null, (_, _) => OpenPets()));
         items.Add(new ToolStripMenuItem("Overlay in the game", null, (_, _) => ToggleOverlay()) { Checked = _book.Overlay });
@@ -139,8 +149,7 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
             Changed();
         }) { Checked = _book.OverlayOutsideInstances });
         items.Add(new ToolStripMenuItem("Put the overlay back at the left edge", null, (_, _) => _overlay?.ResetPosition()) { Enabled = _overlay is not null });
-        items.Add(new ToolStripMenuItem("Black Cloud Merchant: your souls of the pets for sale", null, (_, _) => ToggleShop())
-            { Checked = _book.ShopOverlay });
+        items.Add(merchant);
         items.Add(new ToolStripMenuItem("Open the data folder", null, (_, _) => KitText.Open(KitPaths.Root)));
     }
 
@@ -196,7 +205,7 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
 
     private void ToggleShop()
     {
-        if (!_on || _book is null) return;
+        if (_book is null) return;
         _book.ShopOverlay = !_book.ShopOverlay;
         if (_book.ShopOverlay) ShowShop();
         else CloseShop();
@@ -257,6 +266,7 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
             _countersVersion[k.Character] = k.Version;
             if (_book.TakeCounters(k.Character, k.Values, k.SeenMs, k.Complete)) changed = true;
             if (k.Pets is { } collection && _book.TakePets(k.Character, collection, k.PetsMs)) changed = pets = true;
+            if (k.Daily is { } daily && _book.TakeDaily(k.Character, daily)) changed = true;
         }
         if (changed) _book.Save();
         if (pets) _pets?.RefreshPets();
@@ -935,7 +945,15 @@ internal sealed class ChecklistForm : Form
                     [GameCounters.AscensionTrial] = new(GameCounters.AscensionTrial, r.Game[3], 10, 0, 0),
                     [GameCounters.ShugoFestival] = new(GameCounters.ShugoFestival, 21, 0, 0, 0),
                     [GameCounters.DimensionalInvasion] = new(GameCounters.DimensionalInvasion, 6, 0, 0, 0),
+                    [GameCounters.AbyssTime] = new(GameCounters.AbyssTime, 0, 0, 25_077_000 - r.Trans * 1_800_000L, 22_838_000),
+                    [GameCounters.AbyssTimeExtra] = new(GameCounters.AbyssTimeExtra, 0, 0, 10_800_000, 0),
                 }, now - r.SeenAgo);
+            if (r.Game.Length > 0)
+                book.TakeDaily(r.Name, new KitDaily(KinahToday: r.Trans * 95_000, KinahMs: now - r.SeenAgo,
+                    AbyssGained: 590_157 + r.Trans * 40_000, AbyssLimit: 5_500_000, AbyssMs: now - r.SeenAgo,
+                    DutyDone: Math.Min(5, r.Trans / 2), DutyMs: now - r.SeenAgo,
+                    Supply: [new KitSupply(5402214, 1, 0, now + 3_600_000, 10, r.Trans / 3), new KitSupply(5402221, 2, 0, now + 86_400_000, 10, r.Trans)],
+                    SupplyMs: now - r.SeenAgo));
             ch.Set(Id("Transcendence runs"), r.Trans > 0 ? r.Trans.ToString() : "");
             foreach (var d in r.Done) ch.Set(Id(d), "1");
             ch.Set(Id("Notes"), r.Note);

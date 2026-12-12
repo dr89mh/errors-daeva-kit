@@ -18,6 +18,11 @@ internal sealed class CharacterSummary
     public List<CardRow> Today { get; } = new();
     public List<CardRow> Week { get; } = new();
     public List<CardRow> Notes { get; } = new();
+    /// <summary>Kinah gained today towards the daily cap, null if never seen.</summary>
+    public long? KinahToday { get; init; }
+    public const long KinahCap = 1_000_000;
+    /// <summary>Abyss points gained and their cap, null if never seen.</summary>
+    public (long Gained, long Limit)? Abyss { get; init; }
     /// <summary>When the kit last got the game's counters of this character (unix ms, 0: never): the time it last had all
     /// of them when it knows that, else the newest value.</summary>
     public long SeenMs { get; init; }
@@ -41,14 +46,27 @@ internal sealed class CharacterSummary
         var daily = ChecklistBook.NextDaily(utc);
         var energyCol = book.Columns.FirstOrDefault(c => c.Kind == ColumnKind.Game && c.Counter == GameCounters.OdyleEnergy);
         var energy = energyCol is null ? null : EnergyOf(book, ch, energyCol, utc);
+        var lastDaily = ChecklistBook.Ms(ChecklistBook.LastDaily(utc));
+        var day = ch.Daily;
         var s = new CharacterSummary
         {
             Character = ch, NowUtc = utc, DailyResetUtc = daily, WeeklyResetUtc = ChecklistBook.NextWeekly(utc), Energy = energy,
             SeenMs = ch.FullMs > 0 ? ch.FullMs : ch.Game.Count > 0 ? ch.Game.Values.Max(c => c.SeenMs) : 0,
             Partial = ch.FullMs > 0 && ch.Game.Values.Any(c => c.SeenMs > ch.FullMs),
+            // seen before today's reset: nothing gained since
+            KinahToday = day.KinahMs <= 0 ? null : day.KinahMs < lastDaily ? 0 : day.KinahToday,
+            Abyss = day.AbyssMs <= 0 ? null : (day.AbyssGained, day.AbyssLimit),
         };
         if (energy is { Known: true, Full: true, RefillUtc: { } refill })
             s.Waste.Add(new WasteInfo("Odyle energy", $"{energy.Count}/{energy.Max}", false, refill, $"{EnergyStep} are lost every 3 h"));
+
+        // from the game, before your own lines: today the duty missions, the Kinah cap and the emergency supply; this week
+        // the Abyss time and the weekly supply
+        s.Today.Add(day.DutyMs <= 0 ? Unseen("Duty Missions")
+            : Of("Duty Missions", day.DutyMs < lastDaily ? 0 : day.DutyDone, DutyMissions));
+        s.Today.Add(s.KinahToday is { } kinah ? Of("Kinah cap", kinah, KinahCap) : Unseen("Kinah cap"));
+        s.Today.Add(SupplyRow("Supply: emergency", day, 1, now));
+        var weekGame = new List<CardRow> { AbyssTimeRow(book, ch), SupplyRow("Supply: weekly", day, 2, now) };
         foreach (var col in book.Columns)
         {
             if (col == energyCol) continue;
@@ -60,16 +78,52 @@ internal sealed class CharacterSummary
                 var t = new TicketInfo(col, GameCounters.ShortName(col.Counter, col.Name), count, c?.Bonus ?? 0, max,
                     c is not null && count != c.Count, GameCounters.IsShared(col.Counter), c is null);
                 s.Tickets.Add(t);
-                // full: the refill at the daily reset is lost
-                if (t.Full) s.Waste.Add(new WasteInfo(col.Name, $"{count}/{max}", t.Shared, daily, "the next refill is lost"));
+                // the refill at the daily reset: lost when there is no room for it, full with it
+                var refillAdds = GameCounters.DailyRefill(col.Counter);
+                if (!t.Unknown && max > 0 && (t.Full || refillAdds > 0 && count + refillAdds >= max))
+                {
+                    var lost = count + Math.Max(1, refillAdds) > max;
+                    s.Waste.Add(new WasteInfo(col.Name, $"{count}/{max}", t.Shared, daily,
+                        lost ? "the next refill is lost" : "full with the next refill", lost));
+                }
                 continue;
             }
             var row = RowOf(book, ch, col, now);
             if (row.Kind == RowKind.Note) s.Notes.Add(row);
             else if (col.Daily || col.Kind == ColumnKind.Game && GameCounters.IsDaily(col.Counter)) s.Today.Add(row);
+            else if (col.Kind == ColumnKind.Game) weekGame.Insert(weekGame.Count - 2, row);
             else s.Week.Add(row);
         }
+        s.Week.InsertRange(0, weekGame);
         return s;
+    }
+
+    public const int DutyMissions = 5;
+
+    private static CardRow Unseen(string label) => new(null, RowKind.Game, label, "not seen yet", null, null, false, true, false);
+
+    private static CardRow Of(string label, long value, long max) =>
+        new(null, RowKind.Game, label, value.ToString("N0", Inv), null, "/" + max.ToString("N0", Inv), value >= max, false, false);
+
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    /// <summary>The supply board of a kind: done of its requests; a board that ended since is a new one with none done.</summary>
+    private static CardRow SupplyRow(string label, StoredDaily day, int kind, long now)
+    {
+        if (day.SupplyMs <= 0 || day.Supply.FirstOrDefault(b => b.Kind == kind) is not { } board) return Unseen(label);
+        return Of(label, now >= board.EndMs ? 0 : board.Done, board.Requests);
+    }
+
+    /// <summary>The Abyss time left this week: both budgets together, the bonus apart, "9h 57m (+6h 20m)/10h".</summary>
+    private static CardRow AbyssTimeRow(ChecklistBook book, ChecklistCharacter ch)
+    {
+        var a = book.Counter(ch, GameCounters.AbyssTime);
+        var b = book.Counter(ch, GameCounters.AbyssTimeExtra);
+        if (a is null && b is null) return Unseen("Abyss time");
+        var left = (a?.TimeMs ?? 0) + (b?.TimeMs ?? 0);
+        var bonus = a?.BonusTimeMs ?? 0;
+        return new CardRow(null, RowKind.Game, "Abyss time", Hours(left), bonus > 0 ? $"(+{Hours(bonus)})" : null,
+            "/" + Hours(GameCounters.AbyssTimeMaxMs), left <= 0, false, false);
     }
 
     private static EnergyInfo EnergyOf(ChecklistBook book, ChecklistCharacter ch, ChecklistColumn col, DateTime utc)
@@ -129,7 +183,15 @@ internal sealed class CharacterSummary
         return DateTimeOffset.FromUnixTimeMilliseconds(next).UtcDateTime;
     }
 
-    public static string Hours(long ms) => ms >= 3_600_000 ? $"{ms / 3_600_000}h {ms / 60_000 % 60}m" : $"{ms / 60_000}m";
+    public static string Hours(long ms) => ms % 3_600_000 == 0 && ms > 0 ? $"{ms / 3_600_000}h"
+        : ms >= 3_600_000 ? $"{ms / 3_600_000}h {ms / 60_000 % 60}m" : $"{ms / 60_000}m";
+
+    /// <summary>A big number short: "590.16k", "5.5M", "1M", "980".</summary>
+    public static string Compact(long n)
+    {
+        static string Cut(double v, string unit) => v.ToString("0.##", Inv) + unit;
+        return n >= 1_000_000 ? Cut(n / 1_000_000.0, "M") : n >= 1_000 ? Cut(n / 1_000.0, "k") : n.ToString(Inv);
+    }
 
     /// <summary>A time left as the Shugo app writes it: "2d 14h", "14h 53m", "53m".</summary>
     public static string Short(TimeSpan left)
@@ -146,7 +208,7 @@ internal sealed class CharacterSummary
         var list = new List<(WasteInfo, ChecklistCharacter?)>();
         var shared = new HashSet<string>();
         foreach (var s in cards)
-            foreach (var w in s.Waste)
+            foreach (var w in s.Waste.Where(w => w.Lost))
                 if (!w.Shared) list.Add((w, s.Character));
                 else if (shared.Add(w.Label)) list.Add((w, null));
         return list.OrderBy(x => x.Item1.LostUtc).ToList();
@@ -166,11 +228,11 @@ internal sealed record TicketInfo(ChecklistColumn Column, string Label, long Cou
     public bool Full => !Unknown && Max > 0 && Count >= Max;
 }
 
-/// <summary>Something full that loses what the game would add at <see cref="LostUtc"/>.</summary>
-internal sealed record WasteInfo(string Label, string Value, bool Shared, DateTime LostUtc, string What);
+/// <summary>Something that loses what the game adds at <see cref="LostUtc"/> (<see cref="Lost"/>), or is full with it.</summary>
+internal sealed record WasteInfo(string Label, string Value, bool Shared, DateTime LostUtc, string What, bool Lost = true);
 
 internal enum RowKind { Check, Count, Game, Note }
 
 /// <summary>A line of the today / this week list: the value as the Shugo app shows it, "3" "(+10)" "/3".</summary>
-internal sealed record CardRow(ChecklistColumn Column, RowKind Kind, string Label, string Value, string? Plus, string? Of, bool Done,
+internal sealed record CardRow(ChecklistColumn? Column, RowKind Kind, string Label, string Value, string? Plus, string? Of, bool Done,
     bool Unknown, bool Estimated);

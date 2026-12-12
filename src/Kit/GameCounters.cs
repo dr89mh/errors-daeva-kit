@@ -9,9 +9,12 @@ public readonly record struct KitCounter(uint Id, long Count, long Bonus, long T
 /// <summary>The counters of a character as last sent (<see cref="SeenMs"/>: unix ms of the last change).
 /// <see cref="Version"/> grows with every change. <see cref="Complete"/>: the game's whole list came for this log-in
 /// (false when the kit started in the middle of the game: then only the changes since are in it). <see cref="Pets"/>:
-/// the pet collection from the log-in (null if the kit did not see one), <see cref="PetsMs"/> when it came.</summary>
+/// the pet collection from the log-in (null if the kit did not see one), <see cref="PetsMs"/> when it came.
+/// <see cref="Shop"/>: the pages of a shop opened (the Black Cloud Merchant). <see cref="Daily"/>: Kinah today, Abyss
+/// points, duty missions and supply as last sent.</summary>
 public sealed record KitCounters(string Character, IReadOnlyDictionary<uint, KitCounter> Values, long SeenMs, int Version,
-    bool Complete = true, KitPets? Pets = null, long PetsMs = 0, IReadOnlyList<KitShop>? Shop = null, long ShopMs = 0);
+    bool Complete = true, KitPets? Pets = null, long PetsMs = 0, IReadOnlyList<KitShop>? Shop = null, long ShopMs = 0,
+    KitDaily? Daily = null);
 
 /// <summary>
 /// The game's counter frames, found in our own captures and checked against what the game showed at the same time:
@@ -110,6 +113,12 @@ public sealed class CounterTracker
     private long _pendingPetsMs, _petsMs;
     private readonly Dictionary<byte, KitShop> _shop = new();
     private long _shopMs;
+    private KitDaily _daily = new();
+    private KitDaily? _pendingDaily;
+    /// <summary>Frames of the day that came outside a log-in: they wait <see cref="HoldMs"/> for a whole list, which
+    /// would make them the next character's (the Abyss points come just before it).</summary>
+    private readonly List<(DailyKind Kind, byte[] Body, long Ms)> _held = new();
+    private volatile int _heldCount;
     private string? _owner;
     private bool _complete;
     private int _version;
@@ -134,7 +143,14 @@ public sealed class CounterTracker
         {
             if (whole)
             {
-                if (CounterFrames.TryParseList(body, _list)) _pending = _list.ToDictionary(c => c.Id);
+                if (!CounterFrames.TryParseList(body, _list)) return;
+                Release(nowMs);
+                _pending = _list.ToDictionary(c => c.Id);
+                // what came just before belongs to this log-in
+                foreach (var (kind, held, ms) in _held)
+                    if (DailyFrames.TryApply(kind, held, ms, _pendingDaily ?? new KitDaily(), out var d)) _pendingDaily = d;
+                _held.Clear();
+                _heldCount = 0;
                 return;
             }
             if (!CounterFrames.TryParseUpdate(body, out var c)) return;
@@ -145,6 +161,51 @@ public sealed class CounterTracker
                 Publish(nowMs);
             }
         }
+    }
+
+    /// <summary>A frame of the day (<see cref="DailyFrames"/>): during a log-in it is the next character's, else the
+    /// character's logged in, after a short wait (<see cref="Flush"/>).</summary>
+    public void OnDaily(DailyKind kind, ReadOnlySpan<byte> body, long nowMs)
+    {
+        lock (_gate)
+        {
+            Release(nowMs);
+            if (_pending is not null)
+            {
+                if (DailyFrames.TryApply(kind, body, nowMs, _pendingDaily ?? new KitDaily(), out var d)) _pendingDaily = d;
+                return;
+            }
+            _held.Add((kind, body.ToArray(), nowMs));
+            _heldCount = _held.Count;
+        }
+    }
+
+    /// <summary>Call with every frame (cheap): frames of the day that waited long enough go to the character logged in.</summary>
+    public void Flush(long nowMs)
+    {
+        if (_heldCount == 0) return;
+        lock (_gate) Release(nowMs);
+    }
+
+    private const long HoldMs = 1500;
+
+    private void Release(long nowMs)
+    {
+        if (_held.Count == 0) return;
+        var changed = false;
+        for (var i = 0; i < _held.Count; i++)
+        {
+            var (kind, body, ms) = _held[i];
+            if (nowMs - ms < HoldMs) continue;
+            if (_owner is not null && DailyFrames.TryApply(kind, body, ms, _daily, out var d))
+            {
+                _daily = d;
+                changed = true;
+            }
+            _held.RemoveAt(i--);
+        }
+        _heldCount = _held.Count;
+        if (changed) Publish(nowMs);
     }
 
     /// <summary>A <c>00 90</c> frame: the pet collection, which comes just before the own info of the log-in and waits
@@ -203,7 +264,10 @@ public sealed class CounterTracker
                 {
                     _pets = null; // entering an instance brings the counters again, not the pets
                     _shop.Clear(); // every character has its own shop
+                    _daily = new KitDaily();
                 }
+                if (_pendingDaily is { } daily) _daily = Merge(_daily, daily);
+                _pendingDaily = null;
                 _owner = name;
                 _complete = true;
                 publish = true;
@@ -215,6 +279,7 @@ public sealed class CounterTracker
                 _values = new Dictionary<uint, KitCounter>();
                 _pets = null;
                 _shop.Clear();
+                _daily = new KitDaily();
             }
             // the pets of this log-in (an old one, e.g. from before a missed own info, is not this character's)
             if (_pendingPets is { } pets)
@@ -234,11 +299,22 @@ public sealed class CounterTracker
     /// <summary>How long a pet collection waits for the own info (they come together).</summary>
     private const long PetsWaitMs = 120_000;
 
+    /// <summary>The parts of <paramref name="news"/> that came, over <paramref name="old"/>.</summary>
+    private static KitDaily Merge(KitDaily old, KitDaily news) => old with
+    {
+        KinahToday = news.KinahMs > 0 ? news.KinahToday : old.KinahToday, KinahMs = Math.Max(old.KinahMs, news.KinahMs),
+        AbyssGained = news.AbyssMs > 0 ? news.AbyssGained : old.AbyssGained,
+        AbyssLimit = news.AbyssMs > 0 ? news.AbyssLimit : old.AbyssLimit, AbyssMs = Math.Max(old.AbyssMs, news.AbyssMs),
+        DutyDone = news.DutyMs > 0 ? news.DutyDone : old.DutyDone, DutyMs = Math.Max(old.DutyMs, news.DutyMs),
+        Supply = news.SupplyMs > 0 ? news.Supply : old.Supply, SupplyMs = Math.Max(old.SupplyMs, news.SupplyMs),
+    };
+
     private void Publish(long nowMs)
     {
         if (_owner is not { } owner) return;
         var now = new KitCounters(owner, new Dictionary<uint, KitCounter>(_values), nowMs, ++_version, _complete,
-            _pets, _pets is null ? 0 : _petsMs, _shop.Count == 0 ? null : _shop.Values.OrderBy(p => p.Page).ToList(), _shopMs);
+            _pets, _pets is null ? 0 : _petsMs, _shop.Count == 0 ? null : _shop.Values.OrderBy(p => p.Page).ToList(), _shopMs,
+            _daily);
         _byCharacter[owner] = now;
         _current = now;
     }

@@ -25,9 +25,10 @@ At the first start the DPS meter and the raid announcer are on, the other module
 - **One card per character,** like in the Shugo app: class, name and CP, the time to the daily (**D**) and the weekly
   (**W**) reset, Odyle energy with its bar ("refill in 2h 53m", "full Thu 11:00"), the tickets, then **This week** and
   **Today** with their progress, notes at the end.
-- **Don't miss:** what is full and loses the next refill is red, on the card and at the top of the window: Odyle energy
-  at 840 (15 lost every 3 hours), full Nightmare, Shugo Festival and Dimensional Invasion tickets (the refill of the
-  daily reset). The account's tickets count once.
+- **Don't miss:** what loses the next refill is red, on the card and at the top of the window: Odyle energy at 840 (15
+  lost every 3 hours), Nightmare, Shugo Festival and Dimensional Invasion tickets without room for the refill of the
+  daily reset (+2, +3, +1). Tickets the refill fills up are orange on the card ("full in"). The account's tickets count
+  once.
 - **Overlay:** the card of the character you play stays on top of the game, at the left edge, and shows only while
   Aion 2 is in front. Drag it anywhere; right-click it to open the window, put it back or hide it.
 - The character you log in with is added by itself. Others you add with **+ Character**.
@@ -38,6 +39,10 @@ At the first start the DPS meter and the raid announcer are on, the other module
   Known: Odyle energy (with the crafted bonus in blue, e.g. `535 (+2,000)/840`), Nightmare tickets, Shugo Festival and
   Dimensional Invasion tickets (shared by all characters of the account) and Ascension trial entries (done when none is
   left). `≈` means grown since the game last sent it (Odyle energy +15 every 3 hours, Nightmare tickets +2 a day).
+- **Today and this week from the game:** Kinah gained today (of the 1M cap) and the Abyss points with their cap as bars;
+  **Today:** Duty Missions (of 5), Kinah cap, Supply: emergency; **This week:** Abyss time left (with the bonus time),
+  Supply: weekly. They come with the log-in and with every change; the daily reset and a new supply board start them
+  at 0. Your own lines follow.
 - **In the background:** the tracker keeps the values of every character you play while the kit runs, also when the
   module is switched off, so the cards are complete when you open them. A kit started in the middle of the game gets
   only the changes; the card then says "Some values as of …" until you change character once (or enter an instance),
@@ -53,7 +58,8 @@ At the first start the DPS meter and the raid announcer are on, the other module
 - **Black Cloud Merchant:** open the shop in the game and a small list comes up at the top right: the pets for sale
   (Special and Pets tabs) that can still level up, with your souls (`20/25 souls`), pets you don't have yet first, then
   the ones closest to their next level; sold out (or just bought) dimmed at the end. It goes when you close the shop.
-  Drag it anywhere; right-click hides it until the next shop. On and off in the module's menu.
+  Drag it anywhere; right-click hides it until the next shop. It comes also while the character tracker is switched
+  off; on and off in the module's menu (**···**).
 - **Other dungeons:** run the dungeon, then right-click a line → **From the game**. The counters that changed last are
   at the top (e.g. `1 → 0, 3 min ago`); pick the one that matches.
 - Resets: daily at 07:00 UTC, weekly on Wednesday at 07:00 UTC.

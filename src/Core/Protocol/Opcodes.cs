@@ -21,6 +21,8 @@ public enum Frame : byte
     PetSouls, PetLevel, PetSoulsUsed,
     /// <summary>The character tracker: a page of a shop as you open it (<c>91 56</c>, the Black Cloud Merchant).</summary>
     Shop,
+    /// <summary>The character tracker: Kinah gained today, Abyss points, the duty board, the supply boards.</summary>
+    KinahToday, AbyssPoints, DutyBoard, Supply,
 }
 
 /// <summary>Opcode of every frame (wire bytes "04 38" = 0x0438), one table for all modules. Built in from
