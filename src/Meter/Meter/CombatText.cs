@@ -2,8 +2,22 @@ using DpsMeter.Protocol;
 
 namespace DpsMeter.Meter;
 
+/// <summary>How your damage numbers move: straight up in a stack, up in a stack that bends to the side, up in a stack
+/// whose numbers move out to the left and right in turn (a V), or each thrown on its own arc like from a fountain.</summary>
+public enum CombatMotion { Stack, Arc, Spread, Fountain }
+
 /// <summary>What pops up (the module's options).</summary>
-public readonly record struct CombatTextOptions(bool Heals, bool Taken, bool Ticks, bool Short, bool Icons);
+public readonly record struct CombatTextOptions(bool Heals, bool Taken, bool Ticks, bool Short, bool Icons,
+    CombatMotion Motion = CombatMotion.Stack)
+{
+    public static CombatMotion MotionOf(string? name) => name switch
+    {
+        "arc" => CombatMotion.Arc,
+        "spread" => CombatMotion.Spread,
+        "fountain" => CombatMotion.Fountain,
+        _ => CombatMotion.Stack,
+    };
+}
 
 /// <summary>A hit added to a number: it flies out of it as a small "+15.2k" for a moment.</summary>
 public readonly record struct CombatChip(long Amount, HitFlags Flags, double Born, int N)
@@ -36,6 +50,10 @@ public sealed class CombatLine
     /// <summary>Its middle above the bottom of its column, in pixels; it glides to where it belongs.</summary>
     public float Y;
     public bool Placed;
+    /// <summary>Running number of the lines: which way it flies (fountain, V).</summary>
+    public int Seq;
+    /// <summary>Fountain: how far it moved out of the way of older numbers (eased in, the painter's).</summary>
+    public float OffX, OffY;
 }
 
 /// <summary>The numbers on screen and how they move: new ones at the bottom of their column, the older ones above, every
@@ -158,8 +176,11 @@ public sealed class CombatTextState
         if ((flags & HitFlags.Double) != 0) line.Doubles++;
     }
 
+    private int _seq;
+
     private void Push(CombatLine line, double now)
     {
+        line.Seq = _seq++;
         _lines.Add(line);
         // too many in the column: the oldest go now (a big hit that just flashed stays a moment longer)
         var column = _lines.Where(l => l.Kind == line.Kind && l.FadeFrom > now).ToList();

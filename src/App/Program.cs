@@ -115,6 +115,7 @@ internal static class Program
               DaevaKit party-preview <file.pcapng> <out.png> [--at S] [--every S] [--numbers] [--apart] [--anon]
                                                         the party list S seconds into a recording, as text and picture
               DaevaKit combat-preview <file.pcapng> <folder> [--from S] [--seconds N] [--fps 30] [--taken] [--demo]
+                                     [--motion arc|stack|spread|fountain]
                                                         your damage numbers of a moment of a recording as PNG frames
               DaevaKit combat-colors-preview <out.png> [key=#hex …]
                                                         the colour window of the damage numbers as a picture

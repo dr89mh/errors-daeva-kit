@@ -91,6 +91,19 @@ internal sealed class CombatTextModule(KitSettings settings, Func<MeterEngine?> 
         items.Add(Option("Damage over time (ticks)", settings.CombatTicks, v => settings.CombatTicks = v));
         items.Add(Option("Short numbers (12.4k instead of 12,431)", settings.CombatShort, v => settings.CombatShort = v));
         items.Add(Option("Skill icons", settings.CombatIcons, v => settings.CombatIcons = v));
+        var motion = new ToolStripMenuItem("Movement");
+        foreach (var (label, value) in new[]
+                 {
+                     ("Straight up", "stack"), ("Up in an arc to the side", "arc"), ("Up and out to both sides (V)", "spread"),
+                     ("Fountain (thrown left and right)", "fountain"),
+                 })
+            motion.DropDownItems.Add(new ToolStripMenuItem(label, null, (_, _) =>
+            {
+                settings.CombatMotion = value;
+                settings.Save();
+                o?.ApplySettings();
+            }) { Checked = CombatTextOptions.MotionOf(settings.CombatMotion) == CombatTextOptions.MotionOf(value) });
+        items.Add(motion);
         var size = new ToolStripMenuItem("Size");
         foreach (var (label, value) in new[] { ("Small", 0.8), ("Normal", 1.0), ("Large", 1.25), ("Very large", 1.5) })
             size.DropDownItems.Add(new ToolStripMenuItem(label, null, (_, _) =>
@@ -170,7 +183,8 @@ internal sealed class CombatTextModule(KitSettings settings, Func<MeterEngine?> 
 
 internal static class CombatTextSettings
 {
-    public static CombatTextOptions Of(KitSettings s) => new(s.CombatHeals, s.CombatTaken, s.CombatTicks, s.CombatShort, s.CombatIcons);
+    public static CombatTextOptions Of(KitSettings s) =>
+        new(s.CombatHeals, s.CombatTaken, s.CombatTicks, s.CombatShort, s.CombatIcons, CombatTextOptions.MotionOf(s.CombatMotion));
 }
 
 /// <summary>Draws the numbers: outlined heavy digits, a spring when they come and when a hit is added, gold with a flash
@@ -258,6 +272,7 @@ internal sealed class CombatTextPainter : IDisposable
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.CompositingQuality = CompositingQuality.HighQuality;
         if (frame) Frame(g, o);
+        if (o.Motion == CombatMotion.Fountain) Separate(s, now, o);
         foreach (var l in s.Lines) Line(g, l, now, o, icon);
     }
 
@@ -327,7 +342,8 @@ internal sealed class CombatTextPainter : IDisposable
         var total = iconSize + gap + tb.Width + tailGap + sb.Width + marksWidth;
 
         var state = g.Save();
-        g.TranslateTransform(ColumnX(l.Kind) + shake, Bottom - l.Y);
+        var at = Position(l, now, o);
+        g.TranslateTransform(at.X + shake, at.Y);
         g.ScaleTransform(scale, scale);
         var x = -total / 2;
         var burstAge = l.Big ? bigAge : age;
@@ -404,9 +420,94 @@ internal sealed class CombatTextPainter : IDisposable
         if (l.Chips.Count > 0)
         {
             state = g.Save();
-            g.TranslateTransform(ColumnX(l.Kind) + shake, Bottom - l.Y);
+            g.TranslateTransform(at.X + shake, at.Y);
             foreach (var chip in l.Chips) Chip(g, chip, total / 2 * scale, now, alpha, o);
             g.Restore(state);
+        }
+    }
+
+    /// <summary>Fountain: a number that would cover an older one moves out of its way (up or down), eased in, so the
+    /// numbers thrown one after the other stay readable.</summary>
+    private void Separate(CombatTextState s, double now, CombatTextOptions o)
+    {
+        var lines = s.Lines.Where(l => l.Kind == PopKind.Damage && CombatTextState.Alpha(l, now) > 0.05).OrderBy(l => l.Born).ToList();
+        var boxes = new List<RectangleF>();
+        var area = new RectangleF(D(4), D(4), Size.Width - D(8), Bottom - D(4));
+        foreach (var l in lines)
+        {
+            var p = Flight(l, now, o);
+            // a generous guess of its width: digits, "×3", the marks, the icon
+            var chars = Text(l, o).Length + (l.Hits > 1 ? 1 + l.Hits.ToString(CultureInfo.InvariantCulture).Length : 0) +
+                        (l.Perfects > 0 ? 2 : 0) + (l.Doubles > 0 ? 2 : 0);
+            var w = chars * Em(l) * 0.62f + (o.Icons ? Height(l) * 0.8f : 0) + D(10);
+            var h = Height(l) * 0.82f;
+            var box = new RectangleF(p.X - w / 2, p.Y - h / 2, w, h);
+            // the smallest move (up, down, left, right) that frees it from the older numbers, inside the overlay
+            var want = new PointF(0, 0);
+            if (boxes.Any(b => b.IntersectsWith(box)))
+            {
+                var best = float.MaxValue;
+                foreach (var b in boxes.Where(b => b.IntersectsWith(box)))
+                    foreach (var (dx, dy) in new[] { (0f, b.Top - box.Bottom - D(3)), (0f, b.Bottom - box.Top + D(3)),
+                                 (b.Left - box.Right - D(3), 0f), (b.Right - box.Left + D(3), 0f) })
+                    {
+                        var moved = box with { X = box.X + dx, Y = box.Y + dy };
+                        if (!area.Contains(moved) || boxes.Any(o2 => o2.IntersectsWith(moved))) continue;
+                        var cost = Math.Abs(dx) * 0.7f + Math.Abs(dy); // sideways a little cheaper: it is flying sideways anyway
+                        if (cost < best)
+                        {
+                            best = cost;
+                            want = new PointF(dx, dy);
+                        }
+                    }
+            }
+            l.OffX += (want.X - l.OffX) * 0.5f;
+            l.OffY += (want.Y - l.OffY) * 0.5f;
+            boxes.Add(box with { X = box.X + l.OffX, Y = box.Y + l.OffY });
+        }
+    }
+
+    /// <summary>Where a number is now. Heals and damage taken stay in their stacks; your damage moves as chosen.</summary>
+    private PointF Position(CombatLine l, double now, CombatTextOptions o)
+    {
+        var p = Flight(l, now, o);
+        return o.Motion == CombatMotion.Fountain && l.Kind == PopKind.Damage ? new PointF(p.X + l.OffX, p.Y + l.OffY) : p;
+    }
+
+    private PointF Flight(CombatLine l, double now, CombatTextOptions o)
+    {
+        var x = ColumnX(l.Kind);
+        var y = Bottom - l.Y;
+        if (l.Kind != PopKind.Damage) return new PointF(x, y);
+        var age = now - l.Born;
+        switch (o.Motion)
+        {
+            case CombatMotion.Arc:
+            {
+                // the stack bends to the right: the higher a number, the further out
+                var h = Math.Clamp(l.Y / Limit, 0, 1);
+                return new PointF(x + D(190) * h * h, y);
+            }
+            case CombatMotion.Spread:
+            {
+                // the stack opens up like a V: every other number moves out to the left, the others to the right
+                var side = l.Seq % 2 == 0 ? 1 : -1;
+                var h = Math.Clamp(l.Y / Limit, 0, 1);
+                return new PointF(x + side * D(150) * MathF.Pow(h, 1.2f), y);
+            }
+            case CombatMotion.Fountain:
+            {
+                // four jets, steep and flat, right and left in turn, so that one number after the other parts at once;
+                // a little gravity at the end
+                (float Dx, float Dy)[] jets = [(0.42f, 1f), (-0.95f, 0.55f), (0.95f, 0.55f), (-0.42f, 1f)];
+                var (dx, dy) = jets[l.Seq % jets.Length];
+                var t = (float)Math.Min(1, age / 1.5);
+                var e = (float)EaseOut(t);
+                var reach = l.Big ? 1.2f : 1f;
+                return new PointF(x + dx * D(175) * reach * e, Bottom - D(22) - dy * D(205) * reach * e + D(70) * t * t);
+            }
+            default:
+                return new PointF(x, y);
         }
     }
 
@@ -921,7 +1022,9 @@ internal static class CombatPreview
             }
             hits = pops.Select(p => ((p.TimeMs - t0) / 1000.0, p)).ToList();
         }
-        var options = new CombatTextOptions(Heals: true, Taken: args.Contains("--taken"), Ticks: true, Short: !args.Contains("--full"), Icons: true);
+        var motion = CombatTextOptions.MotionOf(args.SkipWhile(a => a != "--motion").Skip(1).FirstOrDefault() ?? "arc");
+        var options = new CombatTextOptions(Heals: true, Taken: args.Contains("--taken"), Ticks: true, Short: !args.Contains("--full"), Icons: true,
+            Motion: motion);
         var window = hits.Where(h => h.At >= from && h.At < from + seconds).ToList();
         using var icons = new SkillIcons(enabled: true);
         icons.FetchAsync(window.Select(h => h.Pop.Skill).Distinct()).Wait(TimeSpan.FromSeconds(60));

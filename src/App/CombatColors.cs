@@ -278,7 +278,8 @@ internal sealed class CombatColorsForm : Form
 /// <summary>Sample numbers for the colour preview: every kind of number once, a few new ones each time round.</summary>
 internal static class CombatColorsPreview
 {
-    public static readonly CombatTextOptions Options = new(Heals: true, Taken: true, Ticks: true, Short: true, Icons: false);
+    public static readonly CombatTextOptions Options = new(Heals: true, Taken: true, Ticks: true, Short: true, Icons: false,
+        Motion: CombatMotion.Arc);
 
     private static readonly (double At, CombatPop Pop)[] Script =
     [

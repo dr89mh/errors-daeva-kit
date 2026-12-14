@@ -67,6 +67,9 @@ internal sealed class KitSettings
     /// <summary>12.4k instead of 12,431.</summary>
     public bool CombatShort { get; set; } = true;
     public bool CombatIcons { get; set; } = true;
+    /// <summary>How the damage numbers move: "arc" (up and to the side, the default), "stack" (straight up), "spread" (V)
+    /// or "fountain".</summary>
+    public string CombatMotion { get; set; } = "arc";
     /// <summary>The user's own colours by kind ("crit" → "#FF9624"); a kind not in it has the kit's colour.</summary>
     public Dictionary<string, string> CombatColors { get; set; } = new();
 

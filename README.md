@@ -90,8 +90,11 @@ At the first start the DPS meter and the raid announcer are on, the other module
 ![Damage numbers (the test of the kit window)](docs/damage-numbers.gif)
 
 - Your hits pop up as numbers over the game, in the middle of the screen above your character. A new number comes in at
-  the bottom with a little spring and pushes the older ones up, so nothing overlaps; each fades a moment after its last
-  hit.
+  the bottom with a little spring and pushes the older ones up and off to the side in an arc, so nothing overlaps; each
+  fades a moment after its last hit.
+- **Movement** (in its menu): **Up in an arc to the side** (the default), **Straight up**, **Up and out to both sides
+  (V)**: every other number moves out to the left, the others to the right, or **Fountain**: every number thrown on an
+  arc of its own, steep or flat, left and right in turn, moving out of the way of the others.
 - **Clearer than the game's own:** the hits of one skill within a moment are one number with the skill's icon and the
   count (`45.2k ×3`); hits below a fifth of your big ones go together into one small grey number; at most five numbers
   at a time.
@@ -266,6 +269,7 @@ DaevaKit replay <file.pcapng> [--speed 4] [--from S] [--only meter,ansager,radar
 DaevaKit party-preview <file.pcapng> <out.png> [--at S] [--every S] [--numbers] [--apart] [--anon]
                                           the party list S seconds into a recording, as text and picture
 DaevaKit combat-preview <file.pcapng> <folder> [--from S] [--seconds N] [--fps 30] [--taken] [--demo]
+                       [--motion arc|stack|spread|fountain]
                                           your damage numbers of a moment of a recording as PNG frames
 DaevaKit combat-colors-preview <out.png> [key=#hex …]
                                           the colour window as a picture (nothing is saved)
