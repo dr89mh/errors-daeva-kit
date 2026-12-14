@@ -1,7 +1,7 @@
 # Errors Daeva Kit
 
 One program for the Aion 2 tools of the guild **Error**. It bundles a DPS meter, a raid announcer, a cube radar, a
-character tracker and a ping display. You switch every module on and off on its own; all of them read the game traffic through **one** shared
+character tracker, a party list and a ping display. You switch every module on and off on its own; all of them read the game traffic through **one** shared
 capture.
 
 ![The kit window](docs/kit.png)
@@ -14,6 +14,7 @@ capture.
 | **Raid announcer** | Calls out boss attacks with voice and countdown bars (Ludra, Ketu, Rahu, dungeon bosses) and records raids for the analysis ([details](docs/ansager/README.md), [mods](docs/ansager/MODS.md)) |
 | **Cube radar** | Hidden cubes nearby on a mini radar with an arrow to the nearest one, plus enemy players with faction and PvP rank ([guide](docs/radar/GUIDE.md), [technical notes](docs/radar/TECHNICAL.md)) |
 | **Character tracker** | Your characters as cards, like in the Shugo app: Odyle energy, tickets and entries straight from the game, what is about to go to waste, what is left to do today and this week. The card of the character you play sits on top of the game (see below). Keeps track in the background, also while switched off |
+| **Party list** | Your party on top of the game: class, name, HP and mana of everyone, who is dead and for how long, who is not in your instance; in a raid also the other group of the force (see below) |
 | **Ping** | A small box with your ping to the game server, always on top |
 
 At the first start the DPS meter and the raid announcer are on, the other modules are off.
@@ -64,6 +65,24 @@ At the first start the DPS meter and the raid announcer are on, the other module
   at the top (e.g. `1 → 0, 3 min ago`); pick the one that matches.
 - Resets: daily at 07:00 UTC, weekly on Wednesday at 07:00 UTC.
 
+### Party list
+
+![The party list in a raid (made-up names)](docs/party.png)
+
+- **Everyone in your group** in the game's order, you with a gold frame: class icon, name, HP as a bar and in percent
+  (green, yellow below half, red below a quarter) and mana as a thin blue line. Players from another server have its
+  tag after the name (`TRI`).
+- **Dead** members are red with the time since they died (`dead 0:37`), members in another zone or instance say
+  `not here`. The header counts the dead.
+- **Raids:** your own group on top, the other group of the force under **FORCE**.
+- It shows only while you are in a group and Aion 2 is in front. Drag it anywhere; right-click it for its options:
+  show yourself, the other group of the force, mana, HP as numbers (`32.3k`) instead of percent, only in dungeons and
+  raids, lock in place (click-through).
+- Everything comes from the game: the party list it sends when you join a party or enter an instance, and the HP of
+  the members it sends while you play. The kit reads them the whole time, also while the module is off, so the list is
+  complete when you switch it on. Started in the middle of a raid, the kit learns the members from their HP and their
+  names as they come into view.
+
 ## Install
 
 1. Install **Npcap**: <https://npcap.com/#download>, with the default options. The kit uses it to read the network
@@ -94,7 +113,7 @@ Closing the window does not end the kit; use **Exit the kit** or **Exit** in the
 
 ### Overlays
 
-What all overlays share (meter, announcer, radar, ping, quick bar, character card), under **Overlays ▾** in the kit
+What all overlays share (meter, announcer, radar, ping, quick bar, character card, party list), under **Overlays ▾** in the kit
 window and in the tray menu:
 
 - **Snap to the screen edges and to each other** (on): while you drag an overlay, it snaps to the screen's edges and to
@@ -112,6 +131,7 @@ Each overlay has its own options as well:
 
 - **DPS meter → Show only during fights (and 30 s after):** Ctrl+Alt+D shows it for 30 s in between.
 - **Character tracker → Overlay only outside dungeons and raids.**
+- **Party list → Only in dungeons and raids.**
 
 ## Moving over from the single programs
 
@@ -207,8 +227,10 @@ The admin collects all of it with `DaevaKit ansager collect` and sees the shares
 
 ```
 DaevaKit                                  start (window, quick bar and icon in the notification area)
-DaevaKit replay <file.pcapng> [--speed 4] [--only meter,ansager,radar,ping]
+DaevaKit replay <file.pcapng> [--speed 4] [--only meter,ansager,radar,ping,chars,party]
                                           play a recording in the switched-on modules
+DaevaKit party-preview <file.pcapng> <out.png> [--at S] [--every S] [--numbers] [--anon]
+                                          the party list S seconds into a recording, as text and picture
 DaevaKit meter …                          commands of the DPS meter (report, analysis, preview …)
 DaevaKit ansager …                        commands of the raid announcer (analyze, preview, check …)
 DaevaKit radar …                          commands of the cube radar (dump, census, devices …)

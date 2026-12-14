@@ -9,7 +9,11 @@ public enum PlayerFaction { Unknown, Elyos, Asmodian }
 /// observed tail matches exactly, and <see cref="RankName"/> is only set for codes matched to the rank shown in-game.
 /// <see cref="Server"/> is the character's server (see <see cref="Servers"/>), 0 unknown.</summary>
 public readonly record struct PlayerIdentity(uint EntityId, string Name, uint PcId, PlayerFaction Faction, uint? RankCode,
-    string? RankName, ushort Server = 0);
+    string? RankName, ushort Server = 0)
+{
+    /// <summary>The character's id (with <see cref="Server"/> the id the party list uses), 0 unknown.</summary>
+    public uint CharacterId { get; init; }
+}
 
 /// <summary>
 /// Passive decoders for player records (Global, docs/FINDINGS.md O6–O9). The name prefix is verified on real records
@@ -44,7 +48,7 @@ public static class PlayerMessages
         if (n is < 1 or > 36 || o + n > body.Length || !Wire.TryName(body.Slice(o, n), out var name)) return false;
         o += n;
 
-        uint pcId = 0;
+        uint pcId = 0, character = 0;
         ushort home = 0;
         var faction = PlayerFaction.Unknown;
         uint? rank = null;
@@ -63,23 +67,30 @@ public static class PlayerMessages
         {
             faction = Faction(pcId, race, gender);
             rank = RankTail(body[o..]);
-            home = ServerOf(body[o..]);
+            home = ServerOf(body[o..], out character);
         }
-        identity = new PlayerIdentity(id, name, pcId, faction, rank, RankName(rank), home);
+        identity = new PlayerIdentity(id, name, pcId, faction, rank, RankName(rank), home) { CharacterId = character };
         return true;
     }
 
     /// <summary>The server in the character id of another player's record (see the layout above), 0 when there is none.
     /// Checked on 636 records of 5 captures: exactly one match in 632, and for all 346 party members the id and server of
     /// the party list.</summary>
-    internal static ushort ServerOf(ReadOnlySpan<byte> rest)
+    internal static ushort ServerOf(ReadOnlySpan<byte> rest) => ServerOf(rest, out _);
+
+    /// <param name="character">The character id in front of the server (0 when there is none).</param>
+    internal static ushort ServerOf(ReadOnlySpan<byte> rest, out uint character)
     {
+        character = 0;
         for (var k = 0; k + 11 <= rest.Length; k++)
         {
             if (rest[k + 9] != 0xCD || rest[k + 10] != 0 || rest[k + 4] != 0 || rest[k + 5] != 0) continue;
-            if (BinaryPrimitives.ReadUInt32LittleEndian(rest[k..]) == 0) continue;
+            var id = BinaryPrimitives.ReadUInt32LittleEndian(rest[k..]);
+            if (id == 0) continue;
             var server = BinaryPrimitives.ReadUInt16LittleEndian(rest[(k + 6)..]);
-            if (Servers.Plausible(server)) return server;
+            if (!Servers.Plausible(server)) continue;
+            character = id;
+            return server;
         }
         return 0;
     }

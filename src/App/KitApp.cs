@@ -146,7 +146,7 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         _ui.CreateControl();
         _clock = new ReplayClock(live: replay is null);
         _modules = [new MeterModule(), new RaidAnsager.App.AnsagerModule(), new RadarModule(), new PingModule(settings),
-            new ChecklistModule()];
+            new ChecklistModule(), new PartyModule(settings, _party)];
 
         // the kit's own look at the traffic: is the game connected, and the ping
         _session = new DumpSession(OpcodeBook.Empty, new DumpOptions { WriteHeartbeats = false }, jsonlPath: null);
@@ -158,6 +158,7 @@ internal sealed class KitApp : ApplicationContext, IKitHost
             _counters.Flush(flow.TimeMs);
             if (kind == Frame.Zone && body.Length >= 4) _zone = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(body);
             if (CatchUpBuffer.Wants(kind)) _catchUp.OnFrame(kind, meta.Opcode, body, flow.TimeMs);
+            if (PartyTracker.Wants(kind)) _party.OnFrame(kind, body, flow.TimeMs);
             if (kind is Frame.SelfInfo or Frame.CombatPower)
             {
                 OnCharacter(kind, body);
@@ -520,6 +521,9 @@ internal sealed class KitApp : ApplicationContext, IKitHost
 
     /// <summary>The game's counters (entries, tickets, Odyle energy) of the character logged in.</summary>
     private readonly CounterTracker _counters = new();
+
+    /// <summary>The user's party and force (the party list), kept the whole time like the counters.</summary>
+    private readonly PartyTracker _party = new();
 
     public KitCounters? Counters => _counters.Current;
 

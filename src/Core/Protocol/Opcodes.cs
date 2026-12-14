@@ -23,6 +23,11 @@ public enum Frame : byte
     Shop,
     /// <summary>The character tracker: Kinah gained today, Abyss points, the duty board, the supply boards.</summary>
     KinahToday, AbyssPoints, DutyBoard, Supply,
+    /// <summary>The party list: the whole party (<c>00 92</c>), a member arrived (<c>22 92</c>) or changed (<c>0D 92</c>),
+    /// left (<c>21 92</c>), a member's status every ~2 s (<c>1C 92</c>); the force: a member arrived (<c>1B 96</c>), joined
+    /// (<c>0A 96</c>), left (<c>2D 96</c>, <c>22 96</c>), its status (<c>2C 96</c>) and the end of the force (<c>0C 96</c>).</summary>
+    PartyList, PartyMember, PartyMemberInfo, PartyLeft, PartyStatus,
+    ForceMember, ForceJoined, ForceLeft, ForcePartyLeft, ForceStatus, ForceEnded,
 }
 
 /// <summary>Opcode of every frame (wire bytes "04 38" = 0x0438), one table for all modules. Built in from

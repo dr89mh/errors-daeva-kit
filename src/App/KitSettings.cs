@@ -44,6 +44,17 @@ internal sealed class KitSettings
     public int? PingY { get; set; }
     public bool PingLocked { get; set; }
 
+    /// <summary>The party list: place, locked (click-through) and what it shows.</summary>
+    public int? PartyX { get; set; }
+    public int? PartyY { get; set; }
+    public bool PartyLocked { get; set; }
+    public bool PartyShowSelf { get; set; } = true;
+    public bool PartyShowForce { get; set; } = true;
+    public bool PartyShowMana { get; set; } = true;
+    /// <summary>HP as numbers ("24.5k") instead of percent.</summary>
+    public bool PartyNumbers { get; set; }
+    public bool PartyOnlyInstances { get; set; }
+
     /// <summary>Overlays snap to the screen edges and to each other while dragged.</summary>
     public bool SnapOverlays { get; set; } = true;
 

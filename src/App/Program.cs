@@ -59,6 +59,10 @@ internal static class Program
                 // development: the checklist window and the overlay with made-up characters (--real: yours) as pictures
                 // (nothing is saved)
                 return args.Length < 2 ? Usage() : ChecklistForm.Preview(args[1], args.Contains("--real"));
+            case "party-preview":
+                // development: the party list at a moment of a recording, as a picture and as text (no window)
+                Console();
+                return args.Length < 3 ? Usage() : PartyPreview.Run(args[1..]);
             case "report-preview":
                 // development: the "Report a problem" dialog as a picture (nothing is sent)
                 return args.Length < 2 ? Usage() : ProblemReport.Preview(args[1]);
@@ -80,8 +84,10 @@ internal static class Program
         System.Console.WriteLine($"""
             Errors Daeva Kit {Version}
               DaevaKit                                  start (window, quick bar and icon in the notification area)
-              DaevaKit replay <file.pcapng> [--speed 4] [--only meter,ansager,radar,ping]
+              DaevaKit replay <file.pcapng> [--speed 4] [--only meter,ansager,radar,ping,chars,party]
                                                         play a recording in the switched-on modules (for testing)
+              DaevaKit party-preview <file.pcapng> <out.png> [--at S] [--every S] [--numbers] [--anon]
+                                                        the party list S seconds into a recording, as text and picture
               DaevaKit meter …                          commands of the DPS meter (report, analysis, preview …)
               DaevaKit ansager …                        commands of the raid announcer (analyze, preview, check …)
               DaevaKit radar …                          commands of the cube radar (dump, census, devices …)
