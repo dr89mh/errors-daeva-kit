@@ -54,6 +54,10 @@ internal sealed class KitSettings
     /// <summary>HP as numbers ("24.5k") instead of percent.</summary>
     public bool PartyNumbers { get; set; }
     public bool PartyOnlyInstances { get; set; }
+    /// <summary>The other group of the force in a box of its own, with its own place.</summary>
+    public bool PartyForceApart { get; set; }
+    public int? PartyForceX { get; set; }
+    public int? PartyForceY { get; set; }
 
     /// <summary>Overlays snap to the screen edges and to each other while dragged.</summary>
     public bool SnapOverlays { get; set; } = true;

@@ -21,6 +21,7 @@ internal sealed class PartyModule(KitSettings settings, PartyTracker tracker) : 
 {
     private IKitHost? _host;
     private PartyOverlay? _overlay;
+    private PartyOverlay? _force; // the force's own box (empty and hidden unless the force is apart)
 
     public string Id => "party";
 
@@ -28,7 +29,8 @@ internal sealed class PartyModule(KitSettings settings, PartyTracker tracker) : 
 
     public string Description =>
         "Your party on top of the game: class, name, HP and mana of everyone, who is dead and for how long, and who is not " +
-        "in your instance. In a raid also the other group of the force. Shows only while you are in a group.";
+        "in your instance. In a raid also the other group of the force, in the same box or in one of its own. Shows only " +
+        "while you are in a group.";
 
     public Image Icon { get; } = DrawIcon();
 
@@ -49,11 +51,11 @@ internal sealed class PartyModule(KitSettings settings, PartyTracker tracker) : 
         }
     }
 
-    public IReadOnlyList<KitAction> Actions => _overlay is { } o
+    public IReadOnlyList<KitAction> Actions => _overlay is not null
         ?
         [
             new(settings.PartyLocked ? "Unlock" : "Lock in place", ToggleLock),
-            new("Reset position", o.ResetPosition),
+            new("Reset position", ResetPositions),
         ]
         : [];
 
@@ -61,22 +63,26 @@ internal sealed class PartyModule(KitSettings settings, PartyTracker tracker) : 
     {
         if (_overlay is not null) return;
         _host = host;
-        _overlay = new PartyOverlay(host, tracker, settings, FillMenu);
-        var o = _overlay;
-        KitOverlays.Register(new KitOverlay
-        {
-            Id = "party", Name = "Party list", Form = o, Home = o.Home, Save = o.SavePosition, HidesItself = true,
-        });
+        _overlay = new PartyOverlay(host, tracker, settings, FillMenu, forceBox: false);
+        _force = new PartyOverlay(host, tracker, settings, FillMenu, forceBox: true);
+        foreach (var (o, id, name) in new[] { (_overlay, "party", "Party list"), (_force, "force", "Force list") })
+            KitOverlays.Register(new KitOverlay
+            {
+                Id = id, Name = name, Form = o, Home = o.Home, Save = o.SavePosition, HidesItself = true,
+            });
     }
 
     public void Stop()
     {
-        var o = _overlay;
-        _overlay = null;
-        if (o is null) return;
-        o.SavePosition();
-        o.Close();
-        o.Dispose();
+        var boxes = new[] { _overlay, _force };
+        _overlay = _force = null;
+        foreach (var o in boxes)
+        {
+            if (o is null) continue;
+            o.SavePosition();
+            o.Close();
+            o.Dispose();
+        }
     }
 
     public void OnPacket(RawCapture raw, string iface, string? desc)
@@ -87,21 +93,53 @@ internal sealed class PartyModule(KitSettings settings, PartyTracker tracker) : 
     public void FillMenu(ToolStripItemCollection items)
     {
         items.Clear();
-        if (_overlay is not { } o) return;
+        if (_overlay is null) return;
         ToolStripMenuItem Option(string text, bool on, Action<bool> set) => new(text, null, (_, _) =>
         {
             set(!on);
             settings.Save();
-            o.RefreshList(force: true);
+            RefreshAll();
         }) { Checked = on };
         items.Add(Option("Show yourself", settings.PartyShowSelf, v => settings.PartyShowSelf = v));
         items.Add(Option("Show the other group of the force (raids)", settings.PartyShowForce, v => settings.PartyShowForce = v));
+        items.Add(new ToolStripMenuItem("The force in a box of its own", null, (_, _) => ToggleApart())
+        {
+            Checked = settings.PartyForceApart, Enabled = settings.PartyShowForce,
+        });
         items.Add(Option("Show mana", settings.PartyShowMana, v => settings.PartyShowMana = v));
         items.Add(Option("HP as numbers (24.5k) instead of percent", settings.PartyNumbers, v => settings.PartyNumbers = v));
         items.Add(Option("Only in dungeons and raids", settings.PartyOnlyInstances, v => settings.PartyOnlyInstances = v));
         items.Add(new ToolStripSeparator());
         items.Add(new ToolStripMenuItem("Locked in place (click-through)", null, (_, _) => ToggleLock()) { Checked = settings.PartyLocked });
-        items.Add(new ToolStripMenuItem("Reset position", null, (_, _) => o.ResetPosition()));
+        items.Add(new ToolStripMenuItem("Reset position", null, (_, _) => ResetPositions()));
+    }
+
+    private void RefreshAll()
+    {
+        _overlay?.RefreshList(force: true);
+        _force?.RefreshList(force: true);
+    }
+
+    /// <summary>The force in its own box or back in the party list. The first time the box goes right next to the list
+    /// (or below it, when there is no room).</summary>
+    private void ToggleApart()
+    {
+        settings.PartyForceApart = !settings.PartyForceApart;
+        if (settings.PartyForceApart && settings.PartyForceX is null && _overlay is { } o && _force is { } f)
+        {
+            var gap = (int)Math.Round(6 * o.DeviceDpi / 96f);
+            var right = new Rectangle(o.Right + gap, o.Top, f.Width, Math.Max(f.Height, o.Height));
+            f.Location = KitOverlays.OnSomeScreen(right) ? right.Location : new Point(o.Left, o.Bottom + gap);
+            f.SavePosition();
+        }
+        settings.Save();
+        RefreshAll();
+    }
+
+    private void ResetPositions()
+    {
+        _overlay?.ResetPosition();
+        _force?.ResetPosition();
     }
 
     private void ToggleLock()
@@ -109,6 +147,7 @@ internal sealed class PartyModule(KitSettings settings, PartyTracker tracker) : 
         settings.PartyLocked = !settings.PartyLocked;
         settings.Save();
         _overlay?.ApplyLock();
+        _force?.ApplyLock();
     }
 
     private static Bitmap DrawIcon()
@@ -131,10 +170,16 @@ internal sealed class PartyModule(KitSettings settings, PartyTracker tracker) : 
     }
 }
 
-/// <summary>What the party list shows (the module's options).</summary>
-internal readonly record struct PartyOptions(bool Self, bool Force, bool Mana, bool Numbers)
+/// <summary>What a box of the party list shows (the module's options): the own party, the rest of the force, or both.</summary>
+internal readonly record struct PartyOptions(bool Self, bool Party, bool Force, bool Mana, bool Numbers)
 {
-    public static PartyOptions Of(KitSettings s) => new(s.PartyShowSelf, s.PartyShowForce, s.PartyShowMana, s.PartyNumbers);
+    /// <summary>The options of the party list, or of the force's own box (<paramref name="forceBox"/>; that one shows
+    /// nothing unless the force is to be apart).</summary>
+    public static PartyOptions Of(KitSettings s, bool forceBox = false)
+    {
+        var apart = s.PartyShowForce && s.PartyForceApart;
+        return new(s.PartyShowSelf, !forceBox, forceBox ? apart : s.PartyShowForce && !apart, s.PartyShowMana, s.PartyNumbers);
+    }
 }
 
 /// <summary>Draws the party list (the overlay and the preview).</summary>
@@ -171,7 +216,7 @@ internal sealed class PartyPainter : IDisposable
 
     /// <summary>The rows as drawn: the own party, then the rest of the force.</summary>
     public static (IReadOnlyList<KitPartyMember> Party, IReadOnlyList<KitPartyMember> Force) Rows(KitParty p, PartyOptions o) =>
-        (p.Party.Where(m => o.Self || !m.Self).ToList(), o.Force ? p.Force : []);
+        (o.Party ? p.Party.Where(m => o.Self || !m.Self).ToList() : [], o.Force ? p.Force : []);
 
     public Size Measure(KitParty p, PartyOptions o)
     {
@@ -314,6 +359,7 @@ internal sealed class PartyOverlay : Form
     private readonly PartyTracker _tracker;
     private readonly KitSettings _settings;
     private readonly Action<ToolStripItemCollection> _fillMenu;
+    private readonly bool _forceBox;
     private readonly PartyPainter _paint;
     private readonly System.Windows.Forms.Timer _timer;
     private readonly ContextMenuStrip _menu = Theme.Menu();
@@ -324,12 +370,14 @@ internal sealed class PartyOverlay : Form
     private Point _grab;
     private bool _dragging;
 
-    public PartyOverlay(IKitHost host, PartyTracker tracker, KitSettings settings, Action<ToolStripItemCollection> fillMenu)
+    public PartyOverlay(IKitHost host, PartyTracker tracker, KitSettings settings, Action<ToolStripItemCollection> fillMenu,
+        bool forceBox)
     {
         _host = host;
         _tracker = tracker;
         _settings = settings;
         _fillMenu = fillMenu;
+        _forceBox = forceBox;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -337,7 +385,7 @@ internal sealed class PartyOverlay : Form
         BackColor = PartyPainter.Back;
         Opacity = 0.92;
         DoubleBuffered = true;
-        Text = "Errors Daeva Kit – party list";
+        Text = forceBox ? "Errors Daeva Kit – force list" : "Errors Daeva Kit – party list";
         _paint = new PartyPainter(DeviceDpi / 96f);
         RefreshList(force: true);
         Location = Place();
@@ -375,7 +423,7 @@ internal sealed class PartyOverlay : Form
     public void RefreshList(bool force)
     {
         _party = _tracker.Snapshot(_host.Now());
-        var options = PartyOptions.Of(_settings);
+        var options = Options;
         var size = _paint.Measure(_party, options);
         if (Size != size)
         {
@@ -397,7 +445,7 @@ internal sealed class PartyOverlay : Form
 
     private void UpdateVisibility()
     {
-        var (party, rest) = PartyPainter.Rows(_party, PartyOptions.Of(_settings));
+        var (party, rest) = PartyPainter.Rows(_party, Options);
         var group = _party.InGroup && party.Count + rest.Count > 0;
         var overGame = !_host.Live || GameFront.GameOrKitInFront() && !KitOverlays.Hidden &&
             !(_settings.PartyOnlyInstances && !KitZones.IsInstance(_host.Zone));
@@ -406,36 +454,48 @@ internal sealed class PartyOverlay : Form
         else if (!show && Visible) Hide();
     }
 
-    /// <summary>Left edge of the main screen, a bit above the middle.</summary>
+    private PartyOptions Options => PartyOptions.Of(_settings, _forceBox);
+
+    /// <summary>Left edge of the main screen, a bit above the middle; the force's box right next to it.</summary>
     public Point Home()
     {
         var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
-        return new Point(area.X + _paint.D(8), area.Y + area.Height * 2 / 5);
+        var x = area.X + _paint.D(8) + (_forceBox ? _paint.Width + _paint.D(6) : 0);
+        return new Point(x, area.Y + area.Height * 2 / 5);
+    }
+
+    private (int? X, int? Y) Saved
+    {
+        get => _forceBox ? (_settings.PartyForceX, _settings.PartyForceY) : (_settings.PartyX, _settings.PartyY);
+        set
+        {
+            if (_forceBox) (_settings.PartyForceX, _settings.PartyForceY) = value;
+            else (_settings.PartyX, _settings.PartyY) = value;
+        }
     }
 
     private Point Place()
     {
-        var p = _settings.PartyX is { } x && _settings.PartyY is { } y ? new Point(x, y) : Home();
+        var p = Saved is ({ } x, { } y) ? new Point(x, y) : Home();
         return Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(new Rectangle(p, Size))) ? p : Home();
     }
 
     public void ResetPosition()
     {
-        _settings.PartyX = _settings.PartyY = null;
+        Saved = (null, null);
         Location = Place();
         _settings.Save();
     }
 
     public void SavePosition()
     {
-        if (_settings.PartyX == Left && _settings.PartyY == Top) return;
-        _settings.PartyX = Left;
-        _settings.PartyY = Top;
+        if (Saved == (Left, Top)) return;
+        Saved = (Left, Top);
         _settings.Save();
     }
 
     protected override void OnPaint(PaintEventArgs e) =>
-        _paint.Paint(e.Graphics, _party, PartyOptions.Of(_settings), _host.Now(), _settings.PartyLocked);
+        _paint.Paint(e.Graphics, _party, Options, _host.Now(), _settings.PartyLocked);
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
@@ -483,9 +543,10 @@ internal sealed class PartyOverlay : Form
     }
 }
 
-/// <summary><c>DaevaKit party-preview &lt;recording&gt; &lt;png&gt; [--at S] [--every S] [--numbers] [--anon]</c>
+/// <summary><c>DaevaKit party-preview &lt;recording&gt; &lt;png&gt; [--at S] [--every S] [--numbers] [--apart] [--anon]</c>
 /// (development): the party list as it was S seconds into a recording, as a picture and as text, without a window.
-/// <c>--every S</c> prints the group every S seconds of the recording, <c>--anon</c> draws made-up names.</summary>
+/// <c>--every S</c> prints the group every S seconds of the recording, <c>--apart</c> draws the force's own box as well
+/// (<c>&lt;png&gt;-force.png</c>), <c>--anon</c> draws made-up names.</summary>
 internal static class PartyPreview
 {
     public static int Run(string[] args)
@@ -539,12 +600,20 @@ internal static class PartyPreview
                             $"{(m.Dead ? $" DEAD since {(last - m.DeadSinceMs) / 1000}s" : "")} lv {m.Level} il {m.ItemLevel} cp {m.Power}" +
                             $"{(m.Party != 0 ? $" party {m.Party:x}" : "")}{(m.Self ? " (you)" : "")}");
         using var paint = new PartyPainter(1f);
-        var options = new PartyOptions(true, true, true, args.Contains("--numbers"));
-        var size = paint.Measure(p, options);
-        using var bmp = new Bitmap(size.Width, size.Height);
-        using (var g = Graphics.FromImage(bmp)) paint.Paint(g, p, options, last, locked: false);
-        bmp.Save(args[1], System.Drawing.Imaging.ImageFormat.Png);
-        w.WriteLine("picture: " + args[1]);
+        var numbers = args.Contains("--numbers");
+        var apart = args.Contains("--apart");
+        void Picture(PartyOptions options, string file)
+        {
+            var size = paint.Measure(p, options);
+            using var bmp = new Bitmap(size.Width, size.Height);
+            using (var g = Graphics.FromImage(bmp)) paint.Paint(g, p, options, last, locked: false);
+            bmp.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+            w.WriteLine("picture: " + file);
+        }
+        Picture(new PartyOptions(true, true, !apart, true, numbers), args[1]);
+        if (apart)
+            Picture(new PartyOptions(true, false, true, true, numbers),
+                Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[1]))!, Path.GetFileNameWithoutExtension(args[1]) + "-force.png"));
         return 0;
     }
 

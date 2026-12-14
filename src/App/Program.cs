@@ -86,7 +86,7 @@ internal static class Program
               DaevaKit                                  start (window, quick bar and icon in the notification area)
               DaevaKit replay <file.pcapng> [--speed 4] [--only meter,ansager,radar,ping,chars,party]
                                                         play a recording in the switched-on modules (for testing)
-              DaevaKit party-preview <file.pcapng> <out.png> [--at S] [--every S] [--numbers] [--anon]
+              DaevaKit party-preview <file.pcapng> <out.png> [--at S] [--every S] [--numbers] [--apart] [--anon]
                                                         the party list S seconds into a recording, as text and picture
               DaevaKit meter …                          commands of the DPS meter (report, analysis, preview …)
               DaevaKit ansager …                        commands of the raid announcer (analyze, preview, check …)

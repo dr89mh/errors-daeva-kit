@@ -74,7 +74,8 @@ At the first start the DPS meter and the raid announcer are on, the other module
   tag after the name (`TRI`).
 - **Dead** members are red with the time since they died (`dead 0:37`), members in another zone or instance say
   `not here`. The header counts the dead.
-- **Raids:** your own group on top, the other group of the force under **FORCE**.
+- **Raids:** your own group on top, the other group of the force under **FORCE**. **The force in a box of its own**
+  (right-click) puts the force in a second box that you place on its own, e.g. at the other edge of the screen.
 - It shows only while you are in a group and Aion 2 is in front. Drag it anywhere; right-click it for its options:
   show yourself, the other group of the force, mana, HP as numbers (`32.3k`) instead of percent, only in dungeons and
   raids, lock in place (click-through).
@@ -229,7 +230,7 @@ The admin collects all of it with `DaevaKit ansager collect` and sees the shares
 DaevaKit                                  start (window, quick bar and icon in the notification area)
 DaevaKit replay <file.pcapng> [--speed 4] [--only meter,ansager,radar,ping,chars,party]
                                           play a recording in the switched-on modules
-DaevaKit party-preview <file.pcapng> <out.png> [--at S] [--every S] [--numbers] [--anon]
+DaevaKit party-preview <file.pcapng> <out.png> [--at S] [--every S] [--numbers] [--apart] [--anon]
                                           the party list S seconds into a recording, as text and picture
 DaevaKit meter …                          commands of the DPS meter (report, analysis, preview …)
 DaevaKit ansager …                        commands of the raid announcer (analyze, preview, check …)
