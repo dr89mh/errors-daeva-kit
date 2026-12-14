@@ -124,19 +124,22 @@ At the first start the DPS meter and the raid announcer are on, the other module
 ## Using the kit
 
 - **Kit window:** one card per module with an on/off switch, buttons for the most common actions and a **⋯** menu with
-  all of the module's settings. At the bottom: **Quick bar ▾**, **Overlays ▾**, **Start with Windows**, **Show this window at start**,
+  all of the module's settings. The settings are there also while a module is off: what you change is saved and used
+  when you switch it on. At the bottom: **Quick bar ▾**, **Overlays ▾**, **Start with Windows**, **Show this window at start**,
   **Automatic updates**, **Check for updates**, **Folders ▾** and **Exit the kit**.
 - **Quick bar:** a slim, see-through bar at the top of the screen.
   - Click a module to switch it on or off. Modules that are on are lit and underlined in red.
-  - Right-click a module for its menu.
+  - Right-click a module for its menu (with its settings, also while it is off).
   - The red X opens the kit window.
   - Drag the bar to move it.
   - The ping is not in the bar: switch on the **Ping** module for its own small box.
   - By default it only shows while Aion 2 (or a window of the kit) is in front. **Quick bar ▾** switches it to
     "Always show" or "Hide the quick bar", and puts it back at the top of the screen.
+  - **Quick bar ▾ → Icons only:** a smaller bar with the module icons and without their names; the name shows while
+    the mouse is on an icon.
 - **Notification area** (red X, bottom right):
   - A left click opens the kit window.
-  - A right click opens the menu with every module and its settings.
+  - A right click opens the menu with every module and its settings (also of the modules that are off).
 
 Closing the window does not end the kit; use **Exit the kit** or **Exit** in the tray menu.
 

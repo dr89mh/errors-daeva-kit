@@ -53,6 +53,7 @@ internal sealed class RadarModule : IKitModule
     public void Start(IKitHost host)
     {
         if (_run is not null) return;
+        _offSettings?.Close(); // the running radar has its own settings window
         _run = new Session(host);
     }
 
@@ -65,7 +66,66 @@ internal sealed class RadarModule : IKitModule
 
     public void OnPacket(RawCapture raw, string iface, string? desc) => _run?.OnPacket(raw, iface, desc);
 
-    public void FillMenu(ToolStripItemCollection items) => _run?.FillMenu(items);
+    /// <summary>Switched on: the radar's commands; switched off: its settings window (saved, used at the next switch-on)
+    /// and the recordings.</summary>
+    public void FillMenu(ToolStripItemCollection items)
+    {
+        if (_run is { } r)
+        {
+            r.FillMenu(items);
+            return;
+        }
+        items.Clear();
+        items.Add(new ToolStripMenuItem("Settings …", null, (_, _) => OpenSettingsWhileOff()));
+        items.Add(new ToolStripMenuItem("Open recordings folder", null, (_, _) =>
+        {
+            Directory.CreateDirectory(AppPaths.Captures);
+            KitText.Open(AppPaths.Captures);
+        }));
+    }
+
+    private SettingsForm? _offSettings;
+
+    /// <summary>The settings window without the radar running: it changes and saves the settings file only.</summary>
+    private void OpenSettingsWhileOff()
+    {
+        if (_offSettings is { IsDisposed: false })
+        {
+            _offSettings.Activate();
+            return;
+        }
+        AppPaths.Init(installed: true);
+        var s = RadarSettings.Load(Path.Combine(AppPaths.DataDir, "settings.json"));
+        var actions = new OverlayActions(
+            Quit: () => { },
+            TestSound: () => CubeSound.Play(s.SoundFile, s.SoundVolumePct),
+            GetNorth: () => s.North ?? "-y",
+            SetNorth: north =>
+            {
+                if (north is not ("-y" or "+y" or "+x" or "-x")) throw new FormatException(north);
+                s.North = north;
+                s.Save();
+            },
+            OpenCaptures: () =>
+            {
+                Directory.CreateDirectory(AppPaths.Captures);
+                KitText.Open(AppPaths.Captures);
+            },
+            GetFaction: () => s.OwnFaction,
+            SetFaction: faction =>
+            {
+                s.OwnFaction = faction;
+                s.Save();
+            },
+            SetCaptureKeepDays: days =>
+            {
+                s.CaptureKeepDays = Math.Max(0, days);
+                s.Save();
+            });
+        _offSettings = new SettingsForm(s, actions, () => s.Save(), () => { });
+        _offSettings.FormClosed += (_, _) => _offSettings = null;
+        _offSettings.Show();
+    }
 
     /// <summary>Everything that exists while the radar is switched on (one session per switch-on).</summary>
     private sealed class Session : IDisposable

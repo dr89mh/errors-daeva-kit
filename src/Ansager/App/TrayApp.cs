@@ -81,7 +81,120 @@ internal sealed class AnsagerModule : IKitModule
 
     public void OnPacket(RawCapture raw, string iface, string? desc) => _run?.Pipe.OnPacket(raw, iface, desc);
 
-    public void FillMenu(ToolStripItemCollection items) => _run?.FillMenu(items);
+    /// <summary>Switched on: the commands, the settings, mods and folders; switched off: mute and the settings (saved,
+    /// used at the next switch-on).</summary>
+    public void FillMenu(ToolStripItemCollection items)
+    {
+        if (_run is { } r)
+        {
+            r.FillMenu(items);
+            return;
+        }
+        items.Clear();
+        items.Add(Toggle(L.T("Mute", "Stumm"), () => _settings.Muted, v => _settings.Muted = v));
+        items.Add(new ToolStripSeparator());
+        FillSettings(items, null);
+    }
+
+    /// <summary>The announcer's settings, for the running announcer (<paramref name="r"/>: applied at once) or the
+    /// switched-off one.</summary>
+    private void FillSettings(ToolStripItemCollection items, Session? r)
+    {
+        var role = new ToolStripMenuItem(L.T("My role", "Meine Rolle"));
+        foreach (var (key, label) in new[]
+                 {
+                     ("alle", L.T("All callouts", "Alle Ansagen")), ("tank", "Tank"), ("heiler", L.T("Healer", "Heiler")),
+                     ("dd", L.T("Damage (DPS)", "Schaden (DD)")),
+                 })
+            role.DropDownItems.Add(new ToolStripMenuItem(label, null, (_, _) =>
+            {
+                _settings.Role = key;
+                if (r is not null) r.Engine.Options.Role = key;
+                _settings.Save();
+            }) { Checked = _settings.Role == key });
+        items.Add(role);
+        items.Add(Toggle(L.T("All dungeon bosses (also without a mod)", "Alle Dungeon-Bosse (auch ohne Mod)"),
+            () => _settings.AllBosses, v =>
+            {
+                _settings.AllBosses = v;
+                if (r is not null) r.Engine.Options.AllBosses = v;
+            }));
+        items.Add(Toggle(L.T("Learned countdown timers", "Gelernte Countdown-Timer"), () => _settings.LearnedTimers, v =>
+        {
+            _settings.LearnedTimers = v;
+            if (r is null) return;
+            if (v) r.Engine.Options.DisabledMods.Remove("dungeon-timers");
+            else r.Engine.Options.DisabledMods.Add("dungeon-timers");
+        }));
+        items.Add(Toggle(L.T("Read out unknown boss skills", "Unbekannte Boss-Fähigkeiten vorlesen"),
+            () => _settings.SayUnknown, v =>
+            {
+                _settings.SayUnknown = v;
+                if (r is not null) r.Engine.Options.SayUnknown = v;
+            }));
+        items.Add(Toggle(L.T("Warning tones", "Warntöne"), () => _settings.Tones, v => _settings.Tones = v));
+
+        var voice = new ToolStripMenuItem(L.T("Voice", "Stimme"));
+        foreach (var name in Speaker.Voices())
+            voice.DropDownItems.Add(new ToolStripMenuItem(name, null, (_, _) =>
+            {
+                _settings.Voice = name;
+                _settings.Save();
+                r?.Hear(L.T("This is my voice", "So klinge ich"));
+            }) { Checked = name == (_settings.Voice ?? r?.VoiceName) });
+        items.Add(voice);
+        items.Add(Choice(L.T("Volume", "Lautstärke"), [25, 50, 75, 100], v => $"{v} %", () => _settings.Volume, v =>
+        {
+            _settings.Volume = v;
+            r?.Hear(null);
+        }));
+        items.Add(Choice(L.T("Speech rate", "Sprechtempo"), [0, 2, 4, 6],
+            v => v switch
+            {
+                0 => L.T("normal", "normal"), 2 => L.T("a bit faster", "etwas schneller"), 4 => L.T("fast", "schnell"),
+                _ => L.T("very fast", "sehr schnell"),
+            },
+            () => _settings.Rate, v =>
+            {
+                _settings.Rate = v;
+                r?.Hear(L.T("Spread out, then stack", "Verteilen, dann sammeln"));
+            }));
+        items.Add(Choice(L.T("Overlay size", "Overlay-Größe"), [80, 100, 125, 150], v => $"{v} %",
+            () => (int)Math.Round(_settings.Scale * 100), v =>
+            {
+                _settings.Scale = v / 100.0;
+                r?.Test();
+            }));
+        items.Add(Toggle(L.T("Save raid recordings (for the analysis)", "Raid-Mitschnitt speichern (für die Auswertung)"),
+            () => _settings.RecordRaw, v =>
+            {
+                _settings.RecordRaw = v;
+                r?.RecordRaw(v);
+            }));
+    }
+
+    private ToolStripMenuItem Toggle(string text, Func<bool> get, Action<bool> set)
+    {
+        var item = new ToolStripMenuItem(text) { Checked = get() };
+        item.Click += (_, _) =>
+        {
+            set(!get());
+            _settings.Save();
+        };
+        return item;
+    }
+
+    private ToolStripMenuItem Choice(string text, int[] values, Func<int, string> label, Func<int> get, Action<int> set)
+    {
+        var parent = new ToolStripMenuItem(text);
+        foreach (var v in values)
+            parent.DropDownItems.Add(new ToolStripMenuItem(label(v), null, (_, _) =>
+            {
+                set(v);
+                _settings.Save();
+            }) { Checked = get() == v });
+        return parent;
+    }
 
     /// <summary>Everything that exists while the announcer is switched on.</summary>
     private sealed class Session : IDisposable
@@ -222,79 +335,7 @@ internal sealed class AnsagerModule : IKitModule
                 null, (_, _) => Engine.Mark(_host.Now())) { ShortcutKeyDisplayString = keys + "K" });
             items.Add(new ToolStripSeparator());
 
-            var role = new ToolStripMenuItem(L.T("My role", "Meine Rolle"));
-            foreach (var (key, label) in new[]
-                     {
-                         ("alle", L.T("All callouts", "Alle Ansagen")), ("tank", "Tank"), ("heiler", L.T("Healer", "Heiler")),
-                         ("dd", L.T("Damage (DPS)", "Schaden (DD)")),
-                     })
-                role.DropDownItems.Add(new ToolStripMenuItem(label, null, (_, _) =>
-                {
-                    _settings.Role = key;
-                    Engine.Options.Role = key;
-                    _settings.Save();
-                }) { Checked = _settings.Role == key });
-            items.Add(role);
-            items.Add(Toggle(L.T("All dungeon bosses (also without a mod)", "Alle Dungeon-Bosse (auch ohne Mod)"),
-                () => _settings.AllBosses, v =>
-                {
-                    _settings.AllBosses = v;
-                    Engine.Options.AllBosses = v;
-                }));
-            items.Add(Toggle(L.T("Learned countdown timers", "Gelernte Countdown-Timer"), () => _settings.LearnedTimers, v =>
-            {
-                _settings.LearnedTimers = v;
-                if (v) Engine.Options.DisabledMods.Remove("dungeon-timers");
-                else Engine.Options.DisabledMods.Add("dungeon-timers");
-            }));
-            items.Add(Toggle(L.T("Read out unknown boss skills", "Unbekannte Boss-Fähigkeiten vorlesen"),
-                () => _settings.SayUnknown, v =>
-                {
-                    _settings.SayUnknown = v;
-                    Engine.Options.SayUnknown = v;
-                }));
-            items.Add(Toggle(L.T("Warning tones", "Warntöne"), () => _settings.Tones, v => _settings.Tones = v));
-
-            var voice = new ToolStripMenuItem(L.T("Voice", "Stimme"));
-            foreach (var name in Speaker.Voices())
-                voice.DropDownItems.Add(new ToolStripMenuItem(name, null, (_, _) =>
-                {
-                    _settings.Voice = name;
-                    _speaker.Apply();
-                    _settings.Save();
-                    _speaker.Say(L.T("This is my voice", "So klinge ich"), urgent: true);
-                }) { Checked = name == _speaker.VoiceName });
-            items.Add(voice);
-            items.Add(Choice(L.T("Volume", "Lautstärke"), [25, 50, 75, 100], v => $"{v} %", () => _settings.Volume, v =>
-            {
-                _settings.Volume = v;
-                _speaker.Apply();
-                _speaker.Sound("info");
-            }));
-            items.Add(Choice(L.T("Speech rate", "Sprechtempo"), [0, 2, 4, 6],
-                v => v switch
-                {
-                    0 => L.T("normal", "normal"), 2 => L.T("a bit faster", "etwas schneller"), 4 => L.T("fast", "schnell"),
-                    _ => L.T("very fast", "sehr schnell"),
-                },
-                () => _settings.Rate, v =>
-                {
-                    _settings.Rate = v;
-                    _speaker.Apply();
-                    _speaker.Say(L.T("Spread out, then stack", "Verteilen, dann sammeln"), urgent: true);
-                }));
-            items.Add(Choice(L.T("Overlay size", "Overlay-Größe"), [80, 100, 125, 150], v => $"{v} %",
-                () => (int)Math.Round(_settings.Scale * 100), v =>
-                {
-                    _settings.Scale = v / 100.0;
-                    Test();
-                }));
-            items.Add(Toggle(L.T("Save raid recordings (for the analysis)", "Raid-Mitschnitt speichern (für die Auswertung)"),
-                () => _settings.RecordRaw, v =>
-                {
-                    _settings.RecordRaw = v;
-                    if (_host.Live) Pipe.RawFolder = v ? AppPaths.Raw : null;
-                }));
+            _module.FillSettings(items, this);
             items.Add(new ToolStripSeparator());
             items.Add(new ToolStripMenuItem(ModsSummary()) { Enabled = false });
             items.Add(new ToolStripMenuItem(L.T("Reload mods", "Mods neu laden"), null, (_, _) => ReloadMods()));
@@ -308,27 +349,19 @@ internal sealed class AnsagerModule : IKitModule
             items.Add(new ToolStripMenuItem(L.T("Open raid recordings", "Raid-Mitschnitte öffnen"), null, (_, _) => OpenFolder(AppPaths.Raw)));
         }
 
-        private ToolStripMenuItem Toggle(string text, Func<bool> get, Action<bool> set)
+        /// <summary>The voice, volume or rate changed: applied, and a sample (null: the tone).</summary>
+        public void Hear(string? sample)
         {
-            var item = new ToolStripMenuItem(text) { Checked = get() };
-            item.Click += (_, _) =>
-            {
-                set(!get());
-                _settings.Save();
-            };
-            return item;
+            _speaker.Apply();
+            if (sample is null) _speaker.Sound("info");
+            else _speaker.Say(sample, urgent: true);
         }
 
-        private ToolStripMenuItem Choice(string text, int[] values, Func<int, string> label, Func<int> get, Action<int> set)
+        public string? VoiceName => _speaker.VoiceName;
+
+        public void RecordRaw(bool on)
         {
-            var parent = new ToolStripMenuItem(text);
-            foreach (var v in values)
-                parent.DropDownItems.Add(new ToolStripMenuItem(label(v), null, (_, _) =>
-                {
-                    set(v);
-                    _settings.Save();
-                }) { Checked = get() == v });
-            return parent;
+            if (_host.Live) Pipe.RawFolder = on ? AppPaths.Raw : null;
         }
 
         private void ReloadMods()

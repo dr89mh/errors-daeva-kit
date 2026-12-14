@@ -74,10 +74,17 @@ internal sealed class PingModule(KitSettings settings) : IKitModule
     public void FillMenu(ToolStripItemCollection items)
     {
         items.Clear();
-        if (_overlay is not { } o) return;
         items.Add(new ToolStripMenuItem("Locked in place (click-through)", null,
             (_, _) => ToggleLock()) { Checked = settings.PingLocked });
-        items.Add(new ToolStripMenuItem("Reset position", null, (_, _) => o.ResetPosition()));
+        items.Add(new ToolStripMenuItem("Reset position", null, (_, _) =>
+        {
+            if (_overlay is { } o) o.ResetPosition();
+            else
+            {
+                settings.PingX = settings.PingY = null;
+                settings.Save();
+            }
+        }));
     }
 
     private void ToggleLock()

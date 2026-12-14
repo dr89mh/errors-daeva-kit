@@ -114,7 +114,149 @@ internal sealed class MeterModule : IKitModule, IKitCollector
         if (!_collecting) _core?.Pipe.OnPacket(raw, iface, desc);
     }
 
-    public void FillMenu(ToolStripItemCollection items) => _run?.FillMenu(items, forTray: true);
+    /// <summary>Switched on: the meter's commands and its settings; switched off: the settings (saved, used at the next
+    /// switch-on).</summary>
+    public void FillMenu(ToolStripItemCollection items)
+    {
+        if (_run is { } r)
+        {
+            r.FillMenu(items, forTray: true);
+            return;
+        }
+        items.Clear();
+        FillSettings(items, null, forTray: true, renderer: null);
+    }
+
+    /// <summary>The meter's settings, for the menu of the running meter (<paramref name="r"/>) or of the switched-off one.</summary>
+    private void FillSettings(ToolStripItemCollection items, Session? r, bool forTray, ToolStripRenderer? renderer)
+    {
+        ToolStripMenuItem Item(string text, Action action, bool check = false, string? keys = null)
+        {
+            var item = new ToolStripMenuItem(text) { Checked = check, ShortcutKeyDisplayString = keys };
+            item.Click += (_, _) => action();
+            return item;
+        }
+        void Changed()
+        {
+            _settings.Save();
+            r?.SettingsChanged();
+        }
+        void ApplyEngine()
+        {
+            if (_core is { } c) _settings.Apply(c.Engine);
+        }
+        ToolStripMenuItem Choice<T>(string text, IEnumerable<(string Label, T Value)> options, T current, Action<T> set)
+        {
+            var parent = new ToolStripMenuItem(text);
+            foreach (var (label, value) in options)
+                parent.DropDownItems.Add(Item(label, () =>
+                {
+                    set(value);
+                    Changed();
+                }, EqualityComparer<T>.Default.Equals(value, current)));
+            if (parent.DropDown is ToolStripDropDownMenu dd)
+            {
+                dd.ShowImageMargin = false;
+                dd.ShowCheckMargin = true;
+            }
+            if (!forTray && renderer is not null) parent.DropDown.Renderer = renderer;
+            return parent;
+        }
+
+        items.Add(Item("Lock in place (no moving or resizing)", () =>
+        {
+            if (r is not null) r.ToggleLock();
+            else
+            {
+                _settings.Locked = !_settings.Locked;
+                _settings.Save();
+            }
+        }, _settings.Locked));
+        items.Add(Item("Click-through (clicks go to the game)", () =>
+        {
+            if (r is not null) r.ToggleClickThrough();
+            else
+            {
+                _settings.ClickThrough = !_settings.ClickThrough;
+                _settings.Save();
+            }
+        }, _settings.ClickThrough, L.T("Ctrl+Alt+L", "Strg+Alt+L")));
+        items.Add(Item("Show only during fights (and 30 s after)", () =>
+        {
+            if (r is not null) r.ToggleOnlyInFights();
+            else
+            {
+                _settings.OnlyInFights = !_settings.OnlyInFights;
+                _settings.Save();
+            }
+        }, _settings.OnlyInFights));
+        items.Add(Choice(L.T("Opacity", "Deckkraft"), new[] { 100, 90, 80, 70, 60, 50, 40 }.Select(v => ($"{v} %", v)),
+            _settings.Opacity, v => _settings.Opacity = v));
+        items.Add(Choice(L.T("Text size", "Textgröße"),
+            new[] { 0.8, 0.9, 1.0, 1.15, 1.3, 1.5 }.Select(v => ($"{v * 100:0} %", v)), _settings.Scale, v => _settings.Scale = v));
+        items.Add(Choice(L.T("Fight ends after", "Kampfende nach"),
+            new[] { 4, 6, 8, 12, 20, 30 }.Select(v => (L.T($"{v} s without a hit", $"{v} s ohne Treffer"), v)), _settings.QuietSeconds,
+            v =>
+            {
+                _settings.QuietSeconds = v;
+                ApplyEngine();
+            }));
+        items.Add(Item(L.T("Boss bar (HP and time to kill)", "Boss-Leiste (HP und Zeit bis zum Kill)"), () =>
+        {
+            _settings.BossBar = !_settings.BossBar;
+            Changed();
+        }, _settings.BossBar));
+        items.Add(Item("Enrage bar (kill in time? Ludra: 10 min)", () =>
+        {
+            _settings.EnrageBar = !_settings.EnrageBar;
+            Changed();
+        }, _settings.EnrageBar));
+        items.Add(Choice("Time to kill from the DPS of", new[]
+            {
+                ("the last 5 s", 5), ("the last 30 s", 30), ("the last 2 min (steadiest)", 120), ("the whole fight", 0),
+            }, _settings.KillWindow,
+            v =>
+            {
+                _settings.KillWindow = v;
+                ApplyEngine();
+            }));
+        items.Add(Item("Boss fights: % of the boss's max HP (loot needs 5 %)", () =>
+        {
+            _settings.BossHpShare = !_settings.BossHpShare;
+            Changed();
+        }, _settings.BossHpShare));
+        items.Add(Item("Current DPS (last 5 s, light blue)", () =>
+        {
+            _settings.ShowNow = !_settings.ShowNow;
+            Changed();
+        }, _settings.ShowNow));
+        items.Add(Item("Kills: rank among all players worldwide (NotMeter)", () =>
+        {
+            _settings.Worldwide = NotMeterData.Shared.Enabled = !_settings.Worldwide;
+            Changed();
+        }, _settings.Worldwide));
+        items.Add(Item("Combat power (CP) after the names", () =>
+        {
+            _settings.ShowPower = !_settings.ShowPower;
+            Changed();
+        }, _settings.ShowPower));
+        items.Add(Item("Server after the names ([PHE])", () =>
+        {
+            _settings.ShowServer = !_settings.ShowServer;
+            Changed();
+        }, _settings.ShowServer));
+        items.Add(Item(L.T("Streamer mode (no player names)", "Streamer-Modus (keine Spielernamen)"), () =>
+        {
+            _settings.Streamer = !_settings.Streamer;
+            ApplyEngine();
+            Changed();
+        }, _settings.Streamer));
+        items.Add(Item(L.T("Skill icons in the details", "Skill-Icons in den Details"), () =>
+        {
+            _settings.SkillIcons = !_settings.SkillIcons;
+            Changed();
+        }, _settings.SkillIcons));
+    }
 
     /// <summary>What reads the game the whole time the kit runs, switched on or off: the engine with its fights, the
     /// history and personal bests, the names of the players around, the opcode updates.</summary>
@@ -369,7 +511,7 @@ internal sealed class MeterModule : IKitModule, IKitCollector
             _settings.Hidden = !Meter.Visible;
         }
 
-        private void ToggleOnlyInFights()
+        internal void ToggleOnlyInFights()
         {
             _settings.OnlyInFights = !_settings.OnlyInFights;
             _peekUntilMs = Environment.TickCount64 + ShowAfterFightMs; // not gone the moment it is switched on
@@ -434,14 +576,14 @@ internal sealed class MeterModule : IKitModule, IKitCollector
         private const string ClickThroughNote = "Clicks go through the DPS meter to the game. Ctrl+Alt+L switches this off.";
 
         /// <summary>Fixed in place: no moving or resizing, everything else on the meter still works.</summary>
-        private void ToggleLock()
+        internal void ToggleLock()
         {
             _settings.Locked = !_settings.Locked;
             Meter.ApplyLock();
             _settings.Save();
         }
 
-        private void ToggleClickThrough()
+        internal void ToggleClickThrough()
         {
             _settings.ClickThrough = !_settings.ClickThrough;
             Meter.ApplyLock();
@@ -520,6 +662,15 @@ internal sealed class MeterModule : IKitModule, IKitCollector
         // ----- menu --------------------------------------------------------------------------------------------------
 
         /// <summary>The meter's commands and settings: in its own menu (☰ and right-click) and in the kit's tray menu.</summary>
+        /// <summary>A setting changed in the menu: meter, details and analysis show it.</summary>
+        public void SettingsChanged()
+        {
+            _icons.Enabled = _settings.SkillIcons;
+            Meter.ApplySettings();
+            _detail.ApplySettings();
+            _analysis?.WorldwideArrived();
+        }
+
         public void FillMenu(ToolStripItemCollection items, bool forTray)
         {
             items.Clear();
@@ -529,25 +680,6 @@ internal sealed class MeterModule : IKitModule, IKitCollector
                 var item = new ToolStripMenuItem(text) { Checked = check, ShortcutKeyDisplayString = keys };
                 item.Click += (_, _) => action();
                 return item;
-            }
-            ToolStripMenuItem Choice<T>(string text, IEnumerable<(string Label, T Value)> options, T current, Action<T> set)
-            {
-                var parent = new ToolStripMenuItem(text);
-                foreach (var (label, value) in options)
-                    parent.DropDownItems.Add(Item(label, () =>
-                    {
-                        set(value);
-                        _settings.Save();
-                        Meter.ApplySettings();
-                        _detail.ApplySettings();
-                    }, EqualityComparer<T>.Default.Equals(value, current)));
-                if (parent.DropDown is ToolStripDropDownMenu dd)
-                {
-                    dd.ShowImageMargin = false;
-                    dd.ShowCheckMargin = true;
-                }
-                if (!forTray) parent.DropDown.Renderer = renderer;
-                return parent;
             }
 
             items.Add(Item(Meter.Visible ? L.T("Hide meter", "Meter ausblenden") : L.T("Show meter", "Meter anzeigen"), ToggleMeter,
@@ -584,86 +716,7 @@ internal sealed class MeterModule : IKitModule, IKitCollector
                 () => OpenAnalysis(AnalysisCanvas.PullsTab)));
             items.Add(Item(L.T("History and personal bests …", "Verlauf und Bestzeiten …"), () => OpenAnalysis(3)));
             items.Add(new ToolStripSeparator());
-            items.Add(Item("Lock in place (no moving or resizing)", ToggleLock, _settings.Locked));
-            items.Add(Item("Click-through (clicks go to the game)", ToggleClickThrough, _settings.ClickThrough,
-                L.T("Ctrl+Alt+L", "Strg+Alt+L")));
-            items.Add(Item("Show only during fights (and 30 s after)", ToggleOnlyInFights, _settings.OnlyInFights));
-            items.Add(Choice(L.T("Opacity", "Deckkraft"), new[] { 100, 90, 80, 70, 60, 50, 40 }.Select(v => ($"{v} %", v)),
-                _settings.Opacity, v => _settings.Opacity = v));
-            items.Add(Choice(L.T("Text size", "Textgröße"),
-                new[] { 0.8, 0.9, 1.0, 1.15, 1.3, 1.5 }.Select(v => ($"{v * 100:0} %", v)), _settings.Scale, v => _settings.Scale = v));
-            items.Add(Choice(L.T("Fight ends after", "Kampfende nach"),
-                new[] { 4, 6, 8, 12, 20, 30 }.Select(v => (L.T($"{v} s without a hit", $"{v} s ohne Treffer"), v)), _settings.QuietSeconds,
-                v =>
-                {
-                    _settings.QuietSeconds = v;
-                    _settings.Apply(Engine);
-                }));
-            items.Add(Item(L.T("Boss bar (HP and time to kill)", "Boss-Leiste (HP und Zeit bis zum Kill)"), () =>
-            {
-                _settings.BossBar = !_settings.BossBar;
-                _settings.Save();
-                Meter.ApplySettings();
-            }, _settings.BossBar));
-            items.Add(Item("Enrage bar (kill in time? Ludra: 10 min)", () =>
-            {
-                _settings.EnrageBar = !_settings.EnrageBar;
-                _settings.Save();
-                Meter.Refresh(force: true);
-            }, _settings.EnrageBar));
-            items.Add(Choice("Time to kill from the DPS of", new[]
-                {
-                    ("the last 5 s", 5), ("the last 30 s", 30), ("the last 2 min (steadiest)", 120), ("the whole fight", 0),
-                }, _settings.KillWindow,
-                v =>
-                {
-                    _settings.KillWindow = v;
-                    _settings.Apply(Engine);
-                }));
-            items.Add(Item("Boss fights: % of the boss's max HP (loot needs 5 %)", () =>
-            {
-                _settings.BossHpShare = !_settings.BossHpShare;
-                _settings.Save();
-                Meter.Refresh(force: true);
-            }, _settings.BossHpShare));
-            items.Add(Item("Current DPS (last 5 s, light blue)", () =>
-            {
-                _settings.ShowNow = !_settings.ShowNow;
-                _settings.Save();
-                Meter.Refresh(force: true);
-            }, _settings.ShowNow));
-            items.Add(Item("Kills: rank among all players worldwide (NotMeter)", () =>
-            {
-                _settings.Worldwide = NotMeterData.Shared.Enabled = !_settings.Worldwide;
-                _settings.Save();
-                Meter.Refresh(force: true);
-                _analysis?.WorldwideArrived();
-            }, _settings.Worldwide));
-            items.Add(Item("Combat power (CP) after the names", () =>
-            {
-                _settings.ShowPower = !_settings.ShowPower;
-                _settings.Save();
-                Meter.Refresh(force: true);
-            }, _settings.ShowPower));
-            items.Add(Item("Server after the names ([PHE])", () =>
-            {
-                _settings.ShowServer = !_settings.ShowServer;
-                _settings.Save();
-                Meter.Refresh(force: true);
-            }, _settings.ShowServer));
-            items.Add(Item(L.T("Streamer mode (no player names)", "Streamer-Modus (keine Spielernamen)"), () =>
-            {
-                _settings.Streamer = !_settings.Streamer;
-                _settings.Apply(Engine);
-                _settings.Save();
-                Meter.Refresh(force: true);
-            }, _settings.Streamer));
-            items.Add(Item(L.T("Skill icons in the details", "Skill-Icons in den Details"), () =>
-            {
-                _settings.SkillIcons = _icons.Enabled = !_settings.SkillIcons;
-                _settings.Save();
-                _detail.ApplySettings();
-            }, _settings.SkillIcons));
+            _module.FillSettings(items, this, forTray, renderer);
             if (forTray) return;
             items.Add(new ToolStripSeparator());
             items.Add(Item("Errors Daeva Kit …", _host.ShowHub));

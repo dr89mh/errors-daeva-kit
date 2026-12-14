@@ -665,13 +665,11 @@ internal sealed class KitApp : ApplicationContext, IKitHost
                 dd.ShowCheckMargin = true;
             }
             parent.DropDownItems.Add(Item("Switched on", () => SetEnabled(m, !on), on));
-            if (on)
-            {
-                parent.DropDownItems.Add(new ToolStripSeparator());
-                var items = new ToolStripMenuItem().DropDownItems; // filled by the module, then moved over
-                m.FillMenu(items);
-                foreach (var item in items.Cast<ToolStripItem>().ToList()) parent.DropDownItems.Add(item);
-            }
+            // the module's settings, also while it is off
+            var items = new ToolStripMenuItem().DropDownItems; // filled by the module, then moved over
+            m.FillMenu(items);
+            if (items.Count > 0) parent.DropDownItems.Add(new ToolStripSeparator());
+            foreach (var item in items.Cast<ToolStripItem>().ToList()) parent.DropDownItems.Add(item);
             _menu.Items.Add(parent);
         }
         _menu.Items.Add(new ToolStripSeparator());
@@ -713,6 +711,12 @@ internal sealed class KitApp : ApplicationContext, IKitHost
                 _settings.Save();
             }) { Checked = _settings.Bar == mode });
         items.Add(new ToolStripSeparator());
+        items.Add(new ToolStripMenuItem("Icons only (names when the mouse is on them)", null, (_, _) =>
+        {
+            _settings.BarIconsOnly = !_settings.BarIconsOnly;
+            _settings.Save();
+            _bar.ApplyLayout();
+        }) { Checked = _settings.BarIconsOnly });
         items.Add(new ToolStripMenuItem("Reset the bar's position (top of the screen)", null, (_, _) => _bar.ResetPosition()));
     }
 

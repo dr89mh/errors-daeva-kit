@@ -18,6 +18,7 @@ internal sealed class QuickBar : Form
     private static readonly Dictionary<string, string> Labels = new()
     {
         ["meter"] = "DPS", ["ansager"] = "Announcer", ["radar"] = "Radar", ["ping"] = "Ping", ["chars"] = "Chars",
+        ["party"] = "Party", ["combat"] = "Numbers",
     };
 
     private readonly KitApp _kit;
@@ -26,6 +27,8 @@ internal sealed class QuickBar : Form
     private readonly System.Windows.Forms.Timer _timer;
     private readonly Font _font;
     private readonly ContextMenuStrip _menu = Theme.Menu();
+    /// <summary>Icons only: the module's name while the mouse is on it.</summary>
+    private readonly ToolTip _tip = new() { ShowAlways = true, InitialDelay = 250 };
     private readonly List<(Rectangle Bounds, IKitModule? Module)> _cells = new();
     private Rectangle _logoCell;
     private int _hover = -2; // -1 = logo, 0.. = modules
@@ -80,8 +83,10 @@ internal sealed class QuickBar : Form
         x = _logoCell.Right + D(4);
         foreach (var m in _modules)
         {
-            var text = TextRenderer.MeasureText(ShortName(m), _font, Size.Empty, TextFormatFlags.NoPadding).Width;
-            var w = D(10) + D(18) + D(7) + text + D(12);
+            // icons only: a square cell per module; else the icon and the name
+            var w = _settings.BarIconsOnly
+                ? D(40)
+                : D(10) + D(18) + D(7) + TextRenderer.MeasureText(ShortName(m), _font, Size.Empty, TextFormatFlags.NoPadding).Width + D(12);
             _cells.Add((new Rectangle(x, 0, w, h), m));
             x += w;
         }
@@ -115,11 +120,17 @@ internal sealed class QuickBar : Form
             var (cell, m) = _cells[i];
             var on = _kit.IsRunning(m!);
             if (_hover == i) Fill(g, cell);
-            var icon = new Rectangle(cell.Left + D(10), (r.Height - D(18)) / 2, D(18), D(18));
+            var size = _settings.BarIconsOnly ? D(22) : D(18);
+            var icon = _settings.BarIconsOnly
+                ? new Rectangle(cell.Left + (cell.Width - size) / 2, (r.Height - size) / 2, size, size)
+                : new Rectangle(cell.Left + D(10), (r.Height - size) / 2, size, size);
             if (on) g.DrawImage(m!.Icon, icon);
             else KitStyle.DrawDimmed(g, m!.Icon, icon);
-            var text = new Rectangle(icon.Right + D(7), 0, cell.Right - icon.Right - D(7), r.Height);
-            Theme.Str(g, ShortName(m), _font, text, on ? Theme.Text : Theme.Faint, Theme.Left);
+            if (!_settings.BarIconsOnly)
+            {
+                var text = new Rectangle(icon.Right + D(7), 0, cell.Right - icon.Right - D(7), r.Height);
+                Theme.Str(g, ShortName(m), _font, text, on ? Theme.Text : Theme.Faint, Theme.Left);
+            }
             if (on) KitStyle.Glow(g, new Rectangle(cell.Left + D(6), r.Height - D(3), cell.Width - D(12), D(2)));
             if (on && m.Busy)
                 using (var dot = new SolidBrush(KitStyle.Red))
@@ -157,12 +168,18 @@ internal sealed class QuickBar : Form
         _hover = hover;
         Cursor = hover >= -1 ? Cursors.Hand : Cursors.Default;
         Invalidate();
+        // icons only: the name under the icon
+        if (_settings.BarIconsOnly && hover >= 0 && _cells[hover].Module is { } m)
+            _tip.Show(m.Name + (_kit.IsRunning(m) ? "" : " (off)"), this, _cells[hover].Bounds.Left, Height + D(4), 2500);
+        else if (_settings.BarIconsOnly && hover == -1) _tip.Show("Errors Daeva Kit", this, _logoCell.Left, Height + D(4), 2500);
+        else _tip.Hide(this);
     }
 
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
         _hover = -2;
+        _tip.Hide(this);
         Invalidate();
     }
 
@@ -200,13 +217,11 @@ internal sealed class QuickBar : Form
                 var on = _kit.IsRunning(m);
                 _menu.Items.Add(new ToolStripMenuItem(m.Name) { Enabled = false });
                 _menu.Items.Add(new ToolStripMenuItem(on ? "Switch off" : "Switch on", null, (_, _) => _kit.SetEnabled(m, !on)));
-                if (on)
-                {
-                    var items = new ToolStripMenuItem().DropDownItems;
-                    m.FillMenu(items);
-                    if (items.Count > 0) _menu.Items.Add(new ToolStripSeparator());
-                    foreach (var item in items.Cast<ToolStripItem>().ToList()) _menu.Items.Add(item);
-                }
+                // the module's settings, also while it is off
+                var items = new ToolStripMenuItem().DropDownItems;
+                m.FillMenu(items);
+                if (items.Count > 0) _menu.Items.Add(new ToolStripSeparator());
+                foreach (var item in items.Cast<ToolStripItem>().ToList()) _menu.Items.Add(item);
             }
             else
             {
@@ -275,6 +290,16 @@ internal sealed class QuickBar : Form
         if (Visible) Invalidate();
     }
 
+    /// <summary>Icons only or with names: new width, the bar stays where it is (in the middle when it has no place of its
+    /// own).</summary>
+    public void ApplyLayout()
+    {
+        var middle = Left + Width / 2;
+        Relayout();
+        if (_settings.BarX is null) Location = new Point(middle - Width / 2, Top);
+        Invalidate();
+    }
+
     /// <summary>Module states changed: redraw at once.</summary>
     public void UpdateState(bool layout)
     {
@@ -296,6 +321,7 @@ internal sealed class QuickBar : Form
             _timer.Dispose();
             _font.Dispose();
             _menu.Dispose();
+            _tip.Dispose();
         }
         base.Dispose(disposing);
     }

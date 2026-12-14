@@ -93,7 +93,6 @@ internal sealed class PartyModule(KitSettings settings, PartyTracker tracker) : 
     public void FillMenu(ToolStripItemCollection items)
     {
         items.Clear();
-        if (_overlay is null) return;
         ToolStripMenuItem Option(string text, bool on, Action<bool> set) => new(text, null, (_, _) =>
         {
             set(!on);
@@ -138,6 +137,12 @@ internal sealed class PartyModule(KitSettings settings, PartyTracker tracker) : 
 
     private void ResetPositions()
     {
+        if (_overlay is null)
+        {
+            // switched off: the next switch-on starts at the home places
+            settings.PartyX = settings.PartyY = settings.PartyForceX = settings.PartyForceY = null;
+            settings.Save();
+        }
         _overlay?.ResetPosition();
         _force?.ResetPosition();
     }

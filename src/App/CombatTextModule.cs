@@ -65,7 +65,6 @@ internal sealed class CombatTextModule(KitSettings settings, Func<MeterEngine?> 
     {
         var o = _overlay;
         _overlay = null;
-        _colors?.Close();
         if (o is null) return;
         o.SavePosition();
         o.Close();
@@ -80,12 +79,12 @@ internal sealed class CombatTextModule(KitSettings settings, Func<MeterEngine?> 
     public void FillMenu(ToolStripItemCollection items)
     {
         items.Clear();
-        if (_overlay is not { } o) return;
+        var o = _overlay; // null: switched off, the settings are only saved
         ToolStripMenuItem Option(string text, bool on, Action<bool> set) => new(text, null, (_, _) =>
         {
             set(!on);
             settings.Save();
-            o.ApplySettings();
+            o?.ApplySettings();
         }) { Checked = on };
         items.Add(Option("Heals (green, on the right)", settings.CombatHeals, v => settings.CombatHeals = v));
         items.Add(Option("Damage you take (red, on the left)", settings.CombatTaken, v => settings.CombatTaken = v));
@@ -98,11 +97,20 @@ internal sealed class CombatTextModule(KitSettings settings, Func<MeterEngine?> 
             {
                 settings.CombatScale = value;
                 settings.Save();
-                o.ApplySettings();
+                o?.ApplySettings();
             }) { Checked = Math.Abs(settings.CombatScale - value) < 0.01 });
         items.Add(size);
         items.Add(new ToolStripMenuItem("Colours …", null, (_, _) => OpenColors()));
         items.Add(new ToolStripSeparator());
+        if (o is null)
+        {
+            items.Add(new ToolStripMenuItem("Reset position", null, (_, _) =>
+            {
+                settings.CombatX = settings.CombatY = null;
+                settings.Save();
+            }));
+            return;
+        }
         items.Add(new ToolStripMenuItem("Show a test", null, (_, _) => o.Demo()));
         items.Add(new ToolStripMenuItem(settings.CombatLocked ? "Unlock to move" : "Lock in place (click-through)", null,
             (_, _) => ToggleLock()) { Checked = settings.CombatLocked });
@@ -112,13 +120,13 @@ internal sealed class CombatTextModule(KitSettings settings, Func<MeterEngine?> 
     /// <summary>The colour window (one at a time).</summary>
     private void OpenColors()
     {
-        if (_overlay is not { } o) return;
         if (_colors is { IsDisposed: false })
         {
             _colors.Activate();
             return;
         }
-        _colors = new CombatColorsForm(settings, o.ApplySettings, o.Demo);
+        // switched off: the colours are saved, the test needs the numbers switched on
+        _colors = new CombatColorsForm(settings, () => _overlay?.ApplySettings(), () => _overlay?.Demo());
         _colors.FormClosed += (_, _) => _colors = null;
         _colors.Show();
     }

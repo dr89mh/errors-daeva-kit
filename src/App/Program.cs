@@ -61,6 +61,24 @@ internal static class Program
                 // development: the checklist window and the overlay with made-up characters (--real: yours) as pictures
                 // (nothing is saved)
                 return args.Length < 2 ? Usage() : ChecklistForm.Preview(args[1], args.Contains("--real"));
+            case "menus":
+            {
+                // development: the menus of the switched-off modules, as the kit window shows them under ⋯
+                Console();
+                var kit = KitSettings.Load();
+                var meter = new DpsMeter.App.MeterModule();
+                IKitModule[] modules = [meter, new RaidAnsager.App.AnsagerModule(), new CubeRadar.Cli.RadarModule(), new PingModule(kit),
+                    new ChecklistModule(), new PartyModule(kit, new PartyTracker()), new CombatTextModule(kit, () => meter.Engine)];
+                foreach (var m in modules)
+                {
+                    var items = new System.Windows.Forms.ToolStripMenuItem().DropDownItems;
+                    m.FillMenu(items);
+                    System.Console.WriteLine($"{m.Name}: {items.Count} items");
+                    foreach (var item in items.OfType<System.Windows.Forms.ToolStripMenuItem>())
+                        System.Console.WriteLine($"  {(item.Checked ? "[x]" : "[ ]")} {item.Text}{(item.HasDropDownItems ? " ▸" : "")}");
+                }
+                return 0;
+            }
             case "combat-colors-preview":
                 Console();
                 return args.Length < 2 ? Usage() : CombatColorsForm.Picture(args[1], args[2..]);

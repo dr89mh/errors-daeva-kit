@@ -37,6 +37,8 @@ internal sealed class KitSettings
     /// <summary>The quick bar: "game" (only while Aion 2 or the kit is in front), "always" or "off".</summary>
     public string Bar { get; set; } = QuickBar.ModeGame;
 
+    /// <summary>The quick bar with the module icons only, without their names (the name shows when the mouse is on it).</summary>
+    public bool BarIconsOnly { get; set; }
     public int? BarX { get; set; }
     public int? BarY { get; set; }
 

@@ -137,7 +137,19 @@ internal sealed class ChecklistModule : IKitModule, IKitCollector
             { Checked = _book.ShopOverlay };
         if (!_on)
         {
+            // switched off: the settings (the tracker keeps counting in the background), saved for the next switch-on
+            items.Add(new ToolStripMenuItem("Overlay in the game", null, (_, _) =>
+            {
+                _book.Overlay = !_book.Overlay;
+                Changed();
+            }) { Checked = _book.Overlay });
+            items.Add(new ToolStripMenuItem("Overlay only outside dungeons and raids", null, (_, _) =>
+            {
+                _book.OverlayOutsideInstances = !_book.OverlayOutsideInstances;
+                Changed();
+            }) { Checked = _book.OverlayOutsideInstances });
             items.Add(merchant); // comes also while the tracker is off
+            items.Add(new ToolStripMenuItem("Open the data folder", null, (_, _) => KitText.Open(KitPaths.Root)));
             return;
         }
         items.Add(new ToolStripMenuItem("Open the character tracker", null, (_, _) => Open()));

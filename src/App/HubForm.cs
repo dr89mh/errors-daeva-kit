@@ -356,14 +356,14 @@ internal sealed class ModuleCard : Panel
     {
         var text = width - Padding.Right - TextLeft;
         var h = Padding.Top + _name.Font.Height + D(4) + DescriptionHeight(text - D(60)) + D(4) + _status.Font.Height + D(3);
-        if (_switch.Checked) h += D(8) + ActionsHeight(text);
+        if (_switch.Checked && _actions.Controls.Count > 0) h += D(8) + ActionsHeight(text);
         return Math.Max(h + Padding.Bottom, Padding.Vertical + D(52));
     }
 
     private int ActionsHeight(int width)
     {
-        if (_actions.Controls.Count == 0) return _more.Height;
-        int x = 0, rows = 1, maxWidth = Math.Max(D(100), width - _more.Width - D(8));
+        if (_actions.Controls.Count == 0) return 0;
+        int x = 0, rows = 1, maxWidth = Math.Max(D(100), width);
         var row = 0;
         foreach (Control c in _actions.Controls)
         {
@@ -388,18 +388,15 @@ internal sealed class ModuleCard : Panel
         var right = Width - Padding.Right;
         _icon.Location = new Point(Padding.Left, Padding.Top + D(2));
         _switch.Location = new Point(right - _switch.Width, Padding.Top + D(2));
-        _name.SetBounds(left, Padding.Top, _switch.Left - left - D(10), _name.Font.Height + D(4));
+        // the settings (⋯) next to the switch, also while the module is off
+        _more.Location = new Point(_switch.Left - _more.Width - D(10), Padding.Top + D(1));
+        _name.SetBounds(left, Padding.Top, _more.Left - left - D(10), _name.Font.Height + D(4));
         var text = right - D(60) - left;
         _description.SetBounds(left, _name.Bottom, text, DescriptionHeight(text));
         _status.SetBounds(left, _description.Bottom + D(4), right - left, _status.Font.Height + D(3));
-        var on = _switch.Checked;
-        _actions.Visible = _more.Visible = on;
-        if (on)
-        {
-            var top = _status.Bottom + D(8);
-            _more.Location = new Point(right - _more.Width, top);
-            _actions.SetBounds(left, top, _more.Left - left - D(8), ActionsHeight(right - left));
-        }
+        var on = _switch.Checked && _actions.Controls.Count > 0;
+        _actions.Visible = on;
+        if (on) _actions.SetBounds(left, _status.Bottom + D(8), right - left, ActionsHeight(right - left));
     }
 
     public void RefreshState()
