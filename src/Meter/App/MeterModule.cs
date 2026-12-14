@@ -59,6 +59,9 @@ internal sealed class MeterModule : IKitModule, IKitCollector
 
     public bool Running => _run is not null;
 
+    /// <summary>The engine that reads the game (also while the meter is off; null before the kit prepared it).</summary>
+    public MeterEngine? Engine => _core?.Engine;
+
     public bool Busy => _core is { } c && (c.Engine.InFight || GameData.IsInstance(c.Engine.Zone));
 
     public string Status => _run is { } r ? r.StatusLine()

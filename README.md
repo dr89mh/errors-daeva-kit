@@ -1,7 +1,7 @@
 # Errors Daeva Kit
 
 One program for the Aion 2 tools of the guild **Error**. It bundles a DPS meter, a raid announcer, a cube radar, a
-character tracker, a party list and a ping display. You switch every module on and off on its own; all of them read the game traffic through **one** shared
+character tracker, a party list, damage numbers and a ping display. You switch every module on and off on its own; all of them read the game traffic through **one** shared
 capture.
 
 ![The kit window](docs/kit.png)
@@ -15,6 +15,7 @@ capture.
 | **Cube radar** | Hidden cubes nearby on a mini radar with an arrow to the nearest one, plus enemy players with faction and PvP rank ([guide](docs/radar/GUIDE.md), [technical notes](docs/radar/TECHNICAL.md)) |
 | **Character tracker** | Your characters as cards, like in the Shugo app: Odyle energy, tickets and entries straight from the game, what is about to go to waste, what is left to do today and this week. The card of the character you play sits on top of the game (see below). Keeps track in the background, also while switched off |
 | **Party list** | Your party on top of the game: class, name, HP and mana of everyone, who is dead and for how long, who is not in your instance; in a raid also the other group of the force (see below) |
+| **Damage numbers** | Your hits as numbers popping up over the game, clearer than the game's own: one number per skill with its icon, your biggest hits with a flash, heals and damage taken beside them (see below) |
 | **Ping** | A small box with your ping to the game server, always on top |
 
 At the first start the DPS meter and the raid announcer are on, the other modules are off.
@@ -84,6 +85,33 @@ At the first start the DPS meter and the raid announcer are on, the other module
   complete when you switch it on. Started in the middle of a raid, the kit learns the members from their HP and their
   names as they come into view.
 
+### Damage numbers
+
+![Damage numbers (the test of the kit window)](docs/damage-numbers.gif)
+
+- Your hits pop up as numbers over the game, in the middle of the screen above your character. A new number comes in at
+  the bottom with a little spring and pushes the older ones up, so nothing overlaps; each fades a moment after its last
+  hit.
+- **Clearer than the game's own:** the hits of one skill within a moment are one number with the skill's icon and the
+  count (`45.2k ×3`); hits below a fifth of your big ones go together into one small grey number; at most five numbers
+  at a time.
+- **Critical hits** are gold. **Your biggest hits** (the best tenth of your last 300) come with a flash, rays and a
+  shake. Damage over time is lilac, misses grey.
+- **Perfect hits** get a turquoise diamond ◆, **double damage** a pink bolt ⚡ after the number; with several hits the
+  count goes with it (`52.1k ×2 ◆1` = 2 hits, 1 of them perfect).
+- **A skill whose hits come one by one** (like Heart Gore, 8 hits in over a second): the number counts up, and each new
+  hit flies out of it as a small `+15.2k` in the colour of its kind. Hits that land all at once just add up.
+- **Heals** you give are green on the right (`+3,210`), **damage you take** red on the left (`−7,960`, off at first),
+  blocks and parries marked.
+- It shows only while Aion 2 is in front, and clicks go through it. To move it: **Unlock to move** on its card in the
+  kit window, drag the box, then **Lock in place**. **Show a test** plays a few made-up hits. Options in its menu (**⋯**
+  on its card, or right-click it while unlocked): heals, damage taken, ticks, short numbers (`12.4k`), skill icons,
+  size.
+- **Colours …** (in the same menu): your own colour for every kind (normal, critical, the flash of the biggest hits,
+  perfect, double, damage over time, small hits, heals, damage taken): click a swatch for the colour picker or type
+  the hex value (`#FF9624`), with a live preview; **Default** puts one back, another button all of them.
+- It takes the hits from the DPS meter's reading of the game, so it works with the meter window on or off.
+
 ## Install
 
 1. Install **Npcap**: <https://npcap.com/#download>, with the default options. The kit uses it to read the network
@@ -114,7 +142,7 @@ Closing the window does not end the kit; use **Exit the kit** or **Exit** in the
 
 ### Overlays
 
-What all overlays share (meter, announcer, radar, ping, quick bar, character card, party list), under **Overlays ▾** in the kit
+What all overlays share (meter, announcer, radar, ping, quick bar, character card, party list, damage numbers), under **Overlays ▾** in the kit
 window and in the tray menu:
 
 - **Snap to the screen edges and to each other** (on): while you drag an overlay, it snaps to the screen's edges and to
@@ -230,10 +258,14 @@ The admin collects all of it with `DaevaKit ansager collect` and sees the shares
 
 ```
 DaevaKit                                  start (window, quick bar and icon in the notification area)
-DaevaKit replay <file.pcapng> [--speed 4] [--only meter,ansager,radar,ping,chars,party]
+DaevaKit replay <file.pcapng> [--speed 4] [--from S] [--only meter,ansager,radar,ping,chars,party,combat]
                                           play a recording in the switched-on modules
 DaevaKit party-preview <file.pcapng> <out.png> [--at S] [--every S] [--numbers] [--apart] [--anon]
                                           the party list S seconds into a recording, as text and picture
+DaevaKit combat-preview <file.pcapng> <folder> [--from S] [--seconds N] [--fps 30] [--taken] [--demo]
+                                          your damage numbers of a moment of a recording as PNG frames
+DaevaKit combat-colors-preview <out.png> [key=#hex …]
+                                          the colour window as a picture (nothing is saved)
 DaevaKit meter …                          commands of the DPS meter (report, analysis, preview …)
 DaevaKit ansager …                        commands of the raid announcer (analyze, preview, check …)
 DaevaKit radar …                          commands of the cube radar (dump, census, devices …)

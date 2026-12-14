@@ -145,8 +145,9 @@ internal sealed class KitApp : ApplicationContext, IKitHost
         _replay = replay;
         _ui.CreateControl();
         _clock = new ReplayClock(live: replay is null);
-        _modules = [new MeterModule(), new RaidAnsager.App.AnsagerModule(), new RadarModule(), new PingModule(settings),
-            new ChecklistModule(), new PartyModule(settings, _party)];
+        var meter = new MeterModule();
+        _modules = [meter, new RaidAnsager.App.AnsagerModule(), new RadarModule(), new PingModule(settings),
+            new ChecklistModule(), new PartyModule(settings, _party), new CombatTextModule(settings, () => meter.Engine)];
 
         // the kit's own look at the traffic: is the game connected, and the ping
         _session = new DumpSession(OpcodeBook.Empty, new DumpOptions { WriteHeartbeats = false }, jsonlPath: null);
@@ -404,6 +405,7 @@ internal sealed class KitApp : ApplicationContext, IKitHost
     {
         var real = Stopwatch.StartNew();
         long? first = null;
+        var started = r.From <= 0;
         CaptureFileSource.ReadAll(r.File, raw =>
         {
             var ms = (long)raw.Timeval.Seconds * 1000 + (long)raw.Timeval.MicroSeconds / 1000;
@@ -412,9 +414,17 @@ internal sealed class KitApp : ApplicationContext, IKitHost
                 first = ms;
                 _clock.Start(ms, r.Speed);
             }
-            if (r.Speed > 0)
+            // --from: everything before it at once, then in real time from there
+            var start = first.Value + (long)(Math.Max(0, r.From) * 1000);
+            if (!started && ms >= start)
             {
-                var wait = (ms - first.Value) / r.Speed - real.ElapsedMilliseconds;
+                started = true;
+                real.Restart();
+                _clock.Start(start, r.Speed);
+            }
+            if (started && r.Speed > 0)
+            {
+                var wait = (ms - start) / r.Speed - real.ElapsedMilliseconds;
                 if (wait > 1) _cts.Token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(Math.Min(wait, 60_000)));
             }
             OnPacket(raw, "replay", null);

@@ -54,6 +54,20 @@ internal sealed class KitSettings
     /// <summary>HP as numbers ("24.5k") instead of percent.</summary>
     public bool PartyNumbers { get; set; }
     public bool PartyOnlyInstances { get; set; }
+    /// <summary>Damage numbers: place (top left), locked (click-through), size, and what pops up.</summary>
+    public int? CombatX { get; set; }
+    public int? CombatY { get; set; }
+    public bool CombatLocked { get; set; } = true;
+    public double CombatScale { get; set; } = 1.0;
+    public bool CombatHeals { get; set; } = true;
+    public bool CombatTaken { get; set; }
+    public bool CombatTicks { get; set; } = true;
+    /// <summary>12.4k instead of 12,431.</summary>
+    public bool CombatShort { get; set; } = true;
+    public bool CombatIcons { get; set; } = true;
+    /// <summary>The user's own colours by kind ("crit" → "#FF9624"); a kind not in it has the kit's colour.</summary>
+    public Dictionary<string, string> CombatColors { get; set; } = new();
+
     /// <summary>The other group of the force in a box of its own, with its own place.</summary>
     public bool PartyForceApart { get; set; }
     public int? PartyForceX { get; set; }

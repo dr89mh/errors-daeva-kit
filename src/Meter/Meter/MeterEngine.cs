@@ -13,6 +13,15 @@ public sealed record FightInfo(int Id, string Title, string Zone, long StartMs, 
     public uint ZoneId { get; init; }
 }
 
+/// <summary>What a hit was for the user: own damage (with summons), an own heal, or damage the user took.</summary>
+public enum PopKind : byte { Damage, Heal, Taken }
+
+/// <summary>A hit of the user as it happens, for the damage numbers on screen (<see cref="MeterEngine.Popped"/>).</summary>
+public readonly record struct CombatPop(long TimeMs, PopKind Kind, uint Skill, long Amount, HitFlags Flags)
+{
+    public bool Periodic => (Flags & (HitFlags.Tick | HitFlags.HealTick)) != 0;
+}
+
 /// <summary>A dungeon or raid run: since entering the zone, with the time of every boss kill.</summary>
 public sealed record RunView(uint Zone, string ZoneName, long StartMs, long ElapsedMs, int BossesKilled, int BossesTotal,
     IReadOnlyList<RunSplit> Splits, int Wipes);
@@ -174,6 +183,17 @@ public sealed class MeterEngine(GameData data)
 
     /// <summary>A run with at least one boss kill ended (zone left).</summary>
     public event Action<RunSummary>? RunFinished;
+
+    /// <summary>Every hit of the user (damage and heals, summons included) and every hit the user takes, as it comes in.
+    /// Raised on the capture thread inside the engine's lock: handlers only take a note.</summary>
+    public event Action<CombatPop>? Popped;
+
+    private void Pop(PopKind kind, HitEvent h)
+    {
+        if (Popped is { } popped) popped(new CombatPop(h.TimeMs, kind, h.Skill, h.Amount, h.Flags));
+    }
+
+    private bool IsMe(uint entity) => entity != 0 && entity == _e.Self;
 
     /// <summary>Streamer mode: other players appear as class and number, the user as "You".</summary>
     public bool Streamer { get; set; }
@@ -470,14 +490,22 @@ public sealed class MeterEngine(GameData data)
         if (h.Actor == h.Target)
         {
             // self-casts: only heals count
-            if (src is { } self && ((h.Flags & HitFlags.HealTick) != 0 || data.IsHeal(h.Skill))) Heal(self, h);
+            if (src is { } self && ((h.Flags & HitFlags.HealTick) != 0 || data.IsHeal(h.Skill)))
+            {
+                Heal(self, h);
+                if (IsMe(self)) Pop(PopKind.Heal, h);
+            }
             else Count("ignored: self-cast", h.Amount);
             return;
         }
         var targetPlayer = _e.IsPlayer(h.Target);
         if ((h.Flags & HitFlags.HealTick) != 0)
         {
-            if (src is { } healer && _e.NpcOf(h.Target) is null) Heal(healer, h);
+            if (src is { } healer && _e.NpcOf(h.Target) is null)
+            {
+                Heal(healer, h);
+                if (IsMe(healer)) Pop(PopKind.Heal, h);
+            }
             return;
         }
         if (src is { } s)
@@ -489,7 +517,11 @@ public sealed class MeterEngine(GameData data)
             }
             if (data.IsHeal(h.Skill))
             {
-                if (_e.NpcOf(h.Target) is null) Heal(s, h);
+                if (_e.NpcOf(h.Target) is null)
+                {
+                    Heal(s, h);
+                    if (IsMe(s)) Pop(PopKind.Heal, h);
+                }
                 return;
             }
             if (_e.IsSummon(h.Target))
@@ -505,15 +537,28 @@ public sealed class MeterEngine(GameData data)
                     Count("ignored: player on player", h.Amount);
                     return;
                 }
-                if (Friendly(s)) Damage(s, h, pvp: true);
-                else if (Friendly(h.Target)) Taken(h.Target, h);
+                if (Friendly(s))
+                {
+                    if (IsMe(s)) Pop(PopKind.Damage, h);
+                    Damage(s, h, pvp: true);
+                }
+                else if (Friendly(h.Target))
+                {
+                    if (IsMe(h.Target)) Pop(PopKind.Taken, h);
+                    Taken(h.Target, h);
+                }
                 return;
             }
+            if (IsMe(s)) Pop(PopKind.Damage, h);
             Damage(s, h, pvp: false);
             return;
         }
         // not a player's action: a monster hitting someone
-        if (targetPlayer && !Skills.IsPlayerSkill(h.Skill)) Taken(h.Target, h);
+        if (targetPlayer && !Skills.IsPlayerSkill(h.Skill))
+        {
+            if (IsMe(h.Target)) Pop(PopKind.Taken, h);
+            Taken(h.Target, h);
+        }
         else if (_e.IsSummon(h.Actor) && Skills.IsPlayerSkill(h.Skill)) Count("lost: summon without owner", h.Amount);
         else if (Skills.IsPlayerSkill(h.Skill)) Count("lost: player skill, actor unknown", h.Amount);
         else if (!targetPlayer && !_e.IsSummon(h.Target)) Count("ignored: npc on npc/unknown", h.Amount);

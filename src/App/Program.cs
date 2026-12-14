@@ -31,13 +31,15 @@ internal static class Program
             {
                 if (args.Length < 2) return Usage();
                 var speed = 1.0;
+                var from = 0.0;
                 string[]? only = null;
                 for (var i = 2; i < args.Length - 1; i++)
                 {
                     if (args[i] == "--speed" && double.TryParse(args[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var s)) speed = s;
+                    if (args[i] == "--from" && double.TryParse(args[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var f)) from = f;
                     if (args[i] is "--only" or "--module" or "--nur") only = args[i + 1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 }
-                return KitApp.Run(settings, new ReplayRequest(args[1], speed, only), afterUpdate: false, minimized: false);
+                return KitApp.Run(settings, new ReplayRequest(args[1], speed, only, from), afterUpdate: false, minimized: false);
             }
             // the commands of the modules (reports, previews, analysis …): output in the console
             case "meter":
@@ -59,6 +61,12 @@ internal static class Program
                 // development: the checklist window and the overlay with made-up characters (--real: yours) as pictures
                 // (nothing is saved)
                 return args.Length < 2 ? Usage() : ChecklistForm.Preview(args[1], args.Contains("--real"));
+            case "combat-colors-preview":
+                Console();
+                return args.Length < 2 ? Usage() : CombatColorsForm.Picture(args[1], args[2..]);
+            case "combat-preview":
+                Console();
+                return args.Length < 3 ? Usage() : CombatPreview.Run(args[1..]);
             case "party-preview":
                 // development: the party list at a moment of a recording, as a picture and as text (no window)
                 Console();
@@ -84,10 +92,14 @@ internal static class Program
         System.Console.WriteLine($"""
             Errors Daeva Kit {Version}
               DaevaKit                                  start (window, quick bar and icon in the notification area)
-              DaevaKit replay <file.pcapng> [--speed 4] [--only meter,ansager,radar,ping,chars,party]
+              DaevaKit replay <file.pcapng> [--speed 4] [--from S] [--only meter,ansager,radar,ping,chars,party,combat]
                                                         play a recording in the switched-on modules (for testing)
               DaevaKit party-preview <file.pcapng> <out.png> [--at S] [--every S] [--numbers] [--apart] [--anon]
                                                         the party list S seconds into a recording, as text and picture
+              DaevaKit combat-preview <file.pcapng> <folder> [--from S] [--seconds N] [--fps 30] [--taken] [--demo]
+                                                        your damage numbers of a moment of a recording as PNG frames
+              DaevaKit combat-colors-preview <out.png> [key=#hex …]
+                                                        the colour window of the damage numbers as a picture
               DaevaKit meter …                          commands of the DPS meter (report, analysis, preview …)
               DaevaKit ansager …                        commands of the raid announcer (analyze, preview, check …)
               DaevaKit radar …                          commands of the cube radar (dump, census, devices …)
@@ -99,4 +111,6 @@ internal static class Program
 }
 
 /// <summary>Play a recording instead of reading the network.</summary>
-internal sealed record ReplayRequest(string File, double Speed, string[]? Only);
+/// <summary>A recording to play: <see cref="From"/> seconds into it it starts in real time (what comes before is read at
+/// once, so the modules know the zone, the players and the fight).</summary>
+internal sealed record ReplayRequest(string File, double Speed, string[]? Only, double From = 0);
