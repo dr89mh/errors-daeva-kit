@@ -51,6 +51,19 @@ internal static class Theme
 
     public static Color Alpha(Color c, int alpha) => Color.FromArgb(alpha, c);
 
+    /// <summary>Colour of a rank among all players worldwide (0..100), as MMO players know them from parses: grey below 25,
+    /// green, blue from 50, purple from 75, orange from 95, pink from 99, gold for the very best.</summary>
+    public static Color Rank(int percent) => percent switch
+    {
+        >= 100 => Color.FromArgb(229, 204, 128),
+        >= 99 => Color.FromArgb(226, 104, 168),
+        >= 95 => Color.FromArgb(255, 128, 0),
+        >= 75 => Color.FromArgb(163, 53, 238),
+        >= 50 => Color.FromArgb(0, 112, 255),
+        >= 25 => Color.FromArgb(30, 200, 0),
+        _ => Color.FromArgb(157, 157, 157),
+    };
+
     public const TextFormatFlags Left = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
                                         TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
 

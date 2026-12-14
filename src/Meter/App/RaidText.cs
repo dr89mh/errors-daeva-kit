@@ -36,7 +36,8 @@ public static class RaidText
                           $" – {Fmt.Compact(m.Dps)}/s" + (m.DpsRank > 0 ? ", " + L.T($"place {m.DpsRank}", $"Platz {m.DpsRank}") : "") +
                           $", {L.T("active", "aktiv")} {Fmt.Pct(m.Active)}, " +
                           L.T($"own deaths {m.Deaths} in {Fmt.Pulls(m.Pulls)}", $"eigene Tode {m.Deaths} in {Fmt.Pulls(m.Pulls)}") +
-                          (m.AvoidableHits > 0 && !compact ? $", {L.T("mechanic hits", "Mechanik-Treffer")} {m.AvoidableHits}" : ""));
+                          (m.AvoidableHits > 0 && !compact ? $", {L.T("mechanic hits", "Mechanik-Treffer")} {m.AvoidableHits}" : "") +
+                          (m.Global.Count > 0 ? $", {L.T("worldwide", "weltweit")} {m.GlobalText}" : ""));
             foreach (var s in m.Strengths.Take(compact ? 2 : 4)) sb.AppendLine($"  + {s.Text}");
             foreach (var w in m.Weaknesses.Take(compact ? 2 : 4)) sb.AppendLine($"  − {w.Text}" + (w.Tip is { } tip ? $" → {tip}" : ""));
             if (m.Strengths.Count == 0 && m.Weaknesses.Count == 0)

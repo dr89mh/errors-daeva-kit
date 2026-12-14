@@ -26,6 +26,7 @@ public static class PreviewCommand
             else if (args[i] == "--buffer" && i + 1 < args.Length) buffer = args[++i];
             else if (args[i] is "--bei" or "--at" && i + 1 < args.Length) at = int.Parse(args[++i]);
             else if (args[i] == "--test" && i + 1 < args.Length) test = int.Parse(args[++i]); // DPS test from the first own hit
+            else if (args[i] == "--global") { }
             else file ??= args[i];
         }
         if (file is null || !File.Exists(file))
@@ -89,7 +90,14 @@ public static class PreviewCommand
         var deathRow = row.Deaths > 0 ? row : engine.View(fight.Id, Mode.Damage)!.Rows.OrderByDescending(r => r.Deaths).First();
 
         var settings = new Settings();
-        using var meter = new MeterForm(engine, settings, () => null) { FightId = fight.Id };
+        // --global: the ranks among all players worldwide (NotMeter; fetched now)
+        IDpsBenchmarks? world = null;
+        if (args.Contains("--global"))
+        {
+            NotMeterData.Shared.Prepare(engine.KillsForBenchmarks(), TimeSpan.FromSeconds(60));
+            world = NotMeterData.Shared;
+        }
+        using var meter = new MeterForm(engine, settings, () => null) { FightId = fight.Id, Worldwide = world };
         meter.Size = new Size(340, 300);
         meter.Refresh(force: true);
         Save(meter, meter.Draw, Path.Combine(outDir, "meter.png"), w);
@@ -104,7 +112,7 @@ public static class PreviewCommand
         Save(meter, meter.Draw, Path.Combine(outDir, "meter-healing.png"), w);
 
         using var icons = new SkillIcons(enabled: true);
-        using var detail = new DetailForm(engine, settings, icons) { Size = new Size(920, 560) };
+        using var detail = new DetailForm(engine, settings, icons) { Size = new Size(920, 560), Worldwide = world };
         foreach (var (mode, name, who) in new[]
                  {
                      (Mode.Damage, "details.png", row), (Mode.Taken, "details-taken.png", row),

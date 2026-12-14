@@ -54,6 +54,9 @@ public sealed class Settings
     public bool ShowNow { get; set; } = true;
     /// <summary>Bosses with a known enrage timer: a bar whether the party kills it in time.</summary>
     public bool EnrageBar { get; set; } = true;
+    /// <summary>Boss kills: every player's DPS against all players worldwide of the class and CP (NotMeter's data, fetched
+    /// from GitHub), in the meter and the raid analysis.</summary>
+    public bool Worldwide { get; set; } = true;
     /// <summary>Time to kill from the damage of the last this many seconds (0: since the pull).</summary>
     public int KillWindow { get; set; } = 120;
 

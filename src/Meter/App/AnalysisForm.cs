@@ -25,6 +25,7 @@ internal sealed class AnalysisForm : Form
     private readonly Button _refresh, _copy, _copyDeaths, _html;
     private readonly Label _status = new() { AutoSize = true, ForeColor = Theme.Dim, Margin = new Padding(10, 13, 0, 0) };
     private bool _filling;
+    private System.Windows.Forms.Timer? _worldwideTimer;
 
     public AnalysisForm(MeterEngine live, Settings settings, History history)
     {
@@ -160,15 +161,41 @@ internal sealed class AnalysisForm : Form
         }
     }
 
-    private void Analyze()
+    /// <summary>NotMeter boards arrived (or the option changed): the analysis again, a moment later (several come at once).</summary>
+    public void WorldwideArrived()
     {
-        _report = _source.AnalysisBosses().Count == 0 ? null : _source.Analyze(SelectedBoss);
+        if (IsDisposed) return;
+        _worldwideTimer ??= new System.Windows.Forms.Timer { Interval = 700 };
+        _worldwideTimer.Stop();
+        _worldwideTimer.Tick -= WorldwideTick;
+        _worldwideTimer.Tick += WorldwideTick;
+        _worldwideTimer.Start();
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        _worldwideTimer?.Dispose();
+        _worldwideTimer = null;
+        base.OnFormClosed(e);
+    }
+
+    private void WorldwideTick(object? sender, EventArgs e)
+    {
+        _worldwideTimer?.Stop();
+        if (IsDisposed || _filling) return;
+        Analyze(keepScroll: true);
+    }
+
+    private void Analyze(bool keepScroll = false)
+    {
+        _report = _source.AnalysisBosses().Count == 0 ? null
+            : _source.Analyze(SelectedBoss, _settings.Worldwide ? NotMeterData.Shared : null);
         _status.Text = _report is null
             ? (_sourceName.Length > 0 ? _sourceName + ": " : "") + L.T("no boss pull of at least 20 s yet", "noch kein Boss-Pull von mindestens 20 s")
             : (_sourceName.Length > 0 ? _sourceName + "  ·  " : "") + L.T($"{Fmt.Pulls(_report.Pulls)}, {_report.Kills} kills",
                 $"{Fmt.Pulls(_report.Pulls)}, {_report.Kills} Kills");
         _copy.Enabled = _copyDeaths.Enabled = _html.Enabled = _report is not null;
-        _canvas.ResetScroll();
+        if (!keepScroll) _canvas.ResetScroll();
         _canvas.Invalidate();
     }
 
@@ -424,6 +451,16 @@ internal sealed partial class AnalysisCanvas : Control
     {
         if (Report is not { } r) return Empty(g, area, NoData);
         var y = Head(g, area, r);
+        if (r.Members.Any(m => m.Global.Count > 0))
+        {
+            var legend = L.T("% in colour = the member's best kill against all players worldwide of the class with the same CP " +
+                             "(NotMeter: every player's best kill) · grey below 25, green, blue from 50, purple from 75, orange from 95",
+                "% in Farbe = bester Kill des Mitglieds gegen alle Spieler weltweit derselben Klasse mit gleicher CP " +
+                "(NotMeter: der beste Kill jedes Spielers) · grau unter 25, grün, blau ab 50, lila ab 75, orange ab 95");
+            var lh = TextH(g, legend, _fSmall, area.Width);
+            TextRenderer.DrawText(g, legend, _fSmall, new Rectangle(area.X, y - K(4), area.Width, lh), Theme.Dim, Wrap);
+            y += lh + K(6);
+        }
         var columns = Math.Max(1, area.Width / K(440));
         var gap = K(12);
         var cardW = (area.Width - gap * (columns - 1)) / columns;
@@ -488,8 +525,24 @@ internal sealed partial class AnalysisCanvas : Control
         }
         var place = m.Participating ? L.T($"#{m.DpsRank}", $"Platz {m.DpsRank}") + $"  ·  {Fmt.Compact(m.Dps)}/s" : "";
         var placeW = TextRenderer.MeasureText(place, _fBold).Width;
-        Theme.Str(g, m.Name, _fBold, new Rectangle(x, card.Y + K(6), card.Right - pad - placeW - x - K(8), K(30)), color, Theme.Left);
+        // the best kill against all players worldwide, in the colour of its rank
+        var badge = m.Global.Count > 0 ? m.Global[0].Rank.Percent + " %" : "";
+        var badgeW = badge.Length > 0 ? TextRenderer.MeasureText(badge, _fBold).Width + K(12) : 0;
+        Theme.Str(g, m.Name, _fBold, new Rectangle(x, card.Y + K(6), card.Right - pad - placeW - badgeW - x - K(12), K(30)), color, Theme.Left);
         Theme.Str(g, place, _fBold, new Rectangle(card.Right - pad - placeW, card.Y + K(6), placeW, K(30)), Theme.Text, Theme.Right);
+        if (badge.Length > 0)
+        {
+            var box = new Rectangle(card.Right - pad - placeW - badgeW - K(8), card.Y + K(10), badgeW, K(22));
+            var rank = Theme.Rank(m.Global[0].Rank.Percent);
+            using (var path = Theme.Rounded(box, K(4)))
+            using (var b = new SolidBrush(Theme.Alpha(rank, 60)))
+            using (var pen = new Pen(rank))
+            {
+                g.FillPath(b, path);
+                g.DrawPath(pen, path);
+            }
+            Theme.Str(g, badge, _fBold, box, Theme.Text, Theme.Center);
+        }
         var y = card.Y + K(40);
         TextRenderer.DrawText(g, stats, _fSmall, new Rectangle(card.X + pad, y, inner, statsH), Theme.Dim, Wrap);
         y += statsH + K(8);
@@ -515,6 +568,9 @@ internal sealed partial class AnalysisCanvas : Control
         if (!double.IsNaN(m.BackReference)) parts.Add(L.T("back", "Rücken") + " " + Fmt.Pct(m.Back));
         if (m.MainBuff is { } buff) parts.Add($"{buff} {Fmt.Pct(m.MainBuffUptime)}");
         if (m.Hps > 0 && m.Class == 17) parts.Add("HPS " + Fmt.Compact(m.Hps));
+        if (m.Global.Count > 0)
+            parts.Add(L.T("worldwide", "weltweit") + " " + string.Join(", ", m.Global.Select(g =>
+                $"{g.Boss} {g.Rank.Percent} % ({g.Rank.CpBand}, {L.T("median", "Median")} {Fmt.Compact(g.Rank.Median)}/s)")) + " · NotMeter");
         return string.Join("  ·  ", parts);
     }
 

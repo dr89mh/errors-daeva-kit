@@ -10,7 +10,7 @@ capture.
 
 | Module | What it does |
 |---|---|
-| **DPS meter** | Damage, healing, buffs, debuffs and deaths of every player, boss HP with the time to kill, skill and rotation details, history with personal bests and a raid analysis pull by pull (timeline, deaths, mechanics) with strengths and weaknesses ([details](docs/meter/README.md)) |
+| **DPS meter** | Damage, healing, buffs, debuffs and deaths of every player, boss HP with the time to kill, skill and rotation details, after a kill every player's rank among all players worldwide of the class and CP (NotMeter), history with personal bests and a raid analysis pull by pull (timeline, deaths, mechanics) with strengths and weaknesses ([details](docs/meter/README.md)) |
 | **Raid announcer** | Calls out boss attacks with voice and countdown bars (Ludra, Ketu, Rahu, dungeon bosses) and records raids for the analysis ([details](docs/ansager/README.md), [mods](docs/ansager/MODS.md)) |
 | **Cube radar** | Hidden cubes nearby on a mini radar with an arrow to the nearest one, plus enemy players with faction and PvP rank ([guide](docs/radar/GUIDE.md), [technical notes](docs/radar/TECHNICAL.md)) |
 | **Character tracker** | Your characters as cards, like in the Shugo app: Odyle energy, tickets and entries straight from the game, what is about to go to waste, what is left to do today and this week. The card of the character you play sits on top of the game (see below). Keeps track in the background, also while switched off |
@@ -199,6 +199,8 @@ on), so such a patch needs no new kit version.
 The kit only reads and sends nothing to the game. It goes online only:
 
 - for updates (GitHub), which you can switch off;
+- after a boss kill, for the worldwide rank in the DPS meter: NotMeter's public DPS boards (GitHub, repository
+  `Not4You-Dev/NotMeter-Global-Ranking-Cache`), only downloads, nothing is sent; switch it off in the meter's menu;
 - when you share something with the guild's admin yourself, through the guild's small upload service (a Cloudflare
   Worker, [`server/upload-worker`](server/upload-worker)). Nothing goes out without your click, never player names:
   - **Upload logs for the timers** (raid announcer, see its [README](docs/ansager/README.md)): fight logs;

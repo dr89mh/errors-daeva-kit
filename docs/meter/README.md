@@ -7,10 +7,12 @@ damage taken per player, the **boss HP with an estimated time to kill**, and a c
 rotation, buff, debuff and death details**. After the raid, the **raid analysis** goes through every pull second by second
 (boss HP, who died to what, the mechanics) and then sums up every member's strengths and weaknesses. It only
 reads the network traffic of Aion 2 (Npcap, like Wireshark) and changes nothing in the game. It goes online only to
-fetch the new packet table from GitHub after a game patch (off when the kit's automatic updates are off) and to load
-the skill icons from NCSOFT's official game data server (can be switched off).
+fetch the new packet table from GitHub after a game patch (off when the kit's automatic updates are off), to load
+the skill icons from NCSOFT's official game data server (can be switched off) and to fetch NotMeter's DPS boards for
+the worldwide rank after kills (can be switched off, see below).
 
 ![Meter overlay](meter.png) ![Buffs tab of the meter](meter-buffs.png) ![Debuffs tab of the meter](meter-debuffs.png)
+![Meter after a kill: every player's rank among all players worldwide](meter-worldwide.png)
 
 ![Skill details of a player](details.png)
 
@@ -25,6 +27,8 @@ the skill icons from NCSOFT's official game data server (can be switched off).
 ![Raid analysis: one pull second by second](analysis-pulls.png)
 
 ![Raid analysis: strengths and weaknesses of every member](analysis.png)
+
+![Raid analysis after a kill: every member against all players worldwide](analysis-worldwide.png)
 
 ![Raid analysis: every member's deaths by cause, whose fault and pull](analysis-deaths.png)
 
@@ -54,6 +58,19 @@ the skill icons from NCSOFT's official game data server (can be switched off).
   time ("PB"). Menu → *Boss bar (HP and time to kill)* switches it off (the HP is then in the header).
   *Time to kill from the DPS of* picks the damage the estimate uses: the last 5 s, 30 s, 2 min (the default, the
   steadiest) or the whole fight.
+- **Worldwide rank (NotMeter):** after a boss kill a small coloured box in front of every player's DPS: better than so
+  many percent of all players worldwide of the same class with the same combat power (CP in steps of 25k) on that
+  boss. The numbers come from [NotMeter](https://notmeter.com/), with the permission of its author: for every boss,
+  class and CP band the best kill of each player outside Korea and Taiwan (Europe, America, Asia), often hundreds or
+  thousands of players. The colours are the ones known from log sites: grey below 25, green, blue from 50, purple from
+  75, orange from 95, pink from 99. The detail window says it in words ("worldwide 60 % (225–250k CP, median
+  59.2k/s)"). Only kills count, not wipes; the DPS is the damage over the whole fight, as NotMeter counts it. As
+  NotMeter keeps every player's *best* kill, an ordinary kill lands a little lower than it would among all kills.
+  Bosses with data: Ludra normal and hard (with Rahu and Ketu), the hard modes of Fire Temple, Krao, Draupnir, Bakron,
+  Urugugu and Ferocious Horn, Deus 4, Arkanis 4 and Nightmare Zikel 10. No box without the player's CP or with fewer
+  than 20 players in the band. The kit fetches NotMeter's list of boards at most twice a day and only the boards a kill
+  needs (a few KB each), and keeps them in `%APPDATA%\DpsMeter\notmeter`. Menu → *Kills: rank among all players
+  worldwide (NotMeter)* switches it off; then nothing is fetched.
 - **Loot share:** in a boss fight the percentage of each row is that player's damage **on the boss** against the
   boss's **max HP**: green from 5 %, red below. Loot needs 5 % of the boss's HP, and this number never drops: a player
   who died keeps it while the others finish the boss (the part of the party's damage would shrink). Damage on adds
@@ -125,7 +142,10 @@ the skill icons from NCSOFT's official game data server (can be switched off).
   - *Members*: every member with DPS rank, active time, own deaths, mechanic hits, crit, back attacks and up to four
     strengths and weaknesses with a tip, e.g. "Damage 18 % below the class average → compare the rotation tab with a
     stronger player of the class", "Died 5× to Stomp and spikes → dodge or block", "Sprint Mantra often down (69 %
-    uptime)", "No own death in 12 pulls".
+    uptime)", "No own death in 12 pulls". After kills the damage is compared with all players worldwide instead of the
+    raid (see *Worldwide rank* above): the box next to the DPS has the rank of the member's best kill, and the best and
+    the lowest quarter make it into the strengths and weaknesses ("Damage better than only 22 % of the Assassins with
+    similar CP worldwide (NotMeter: Eternal Ludra, 250–275k CP, 830 players, median 71.2k/s)"); not for clerics.
   - *Deaths*: a card per member with every death by cause, whose fault it was and in which pulls, the most own
     deaths first; below, the deaths by cause for the whole raid:
 
@@ -257,14 +277,15 @@ DaevaKit meter report <file.pcapng …> [--skills] [--buffs] [--ttk] [--deaths] 
                                        --deaths the last seconds before every death, --from a meter switched
                                        on that late (with what the kit keeps; --cold without)
 DaevaKit meter analysis <file.pcapng …> [--boss name] [--markdown] [--html file] [--images folder]
-                        [--pulls] [--story] [--pull N] [--anonymous]
+                        [--pulls] [--story] [--pull N] [--anonymous] [--global]
                                        raid analysis: every pull, strengths and weaknesses of every member
 DaevaKit meter preview <file.pcapng> [--fight N] [--player name] [--buffer name] [--at seconds]
-                       [--out folder] [--anonymous]
+                       [--out folder] [--anonymous] [--global]
                                        meter and details as PNG images
 ```
 
 - `report --min 20`: fights shorter than this many seconds are left out (boss fights are always shown).
+- `analysis --global`, `preview --global`: with the worldwide rank of the kills (fetches NotMeter's boards first).
 - `analysis --images folder`: the tabs of the analysis window as PNG (`--pull N`: the pull to show, else the one that
   got furthest); `--pulls`: one line per pull; `--story`: every pull as in *What happened*. `--html`: every pull as a
   section to open (timeline, lanes, what happened with the recaps, mechanics; hover the marks for details), then the

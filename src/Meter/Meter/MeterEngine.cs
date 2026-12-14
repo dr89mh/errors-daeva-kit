@@ -254,10 +254,25 @@ public sealed class MeterEngine(GameData data)
     public uint Zone { get { lock (_gate) return _e.Zone; } }
 
     /// <summary>The raid analysis over the finished fights (one boss, or all with null).</summary>
-    public RaidReport Analyze(string? boss)
+    public RaidReport Analyze(string? boss, IDpsBenchmarks? global = null)
     {
-        lock (_gate) return RaidAnalysis.Analyze(this, _fights.Where(f => !f.Active).ToList(), boss);
+        lock (_gate) return RaidAnalysis.Analyze(this, _fights.Where(f => !f.Active).ToList(), boss, global);
     }
+
+    /// <summary>The kills of the finished fights for the worldwide comparison: boss code, class and combat power of every
+    /// player who dealt damage (what <see cref="IDpsBenchmarks"/> needs).</summary>
+    public List<(uint Boss, int Class, long Power)> KillsForBenchmarks()
+    {
+        lock (_gate)
+            return _fights.Where(f => !f.Active && RaidAnalysis.IsPull(f))
+                .Select(f => (f, boss: f.Enemies.Values.Where(e => e.Boss && e.MaxHp > 0).MaxBy(e => e.Damage)))
+                .Where(x => x.boss is { Dead: true, Code: > 0 })
+                .SelectMany(x => x.f.Players.Values.Where(c => c.Damage > 0).Select(c => (x.boss!.Code, ClassOfPlayer(c), _e.Power(c.Entity))))
+                .Distinct().ToList();
+    }
+
+    /// <summary>Combat power of a player of a fight, 0 unknown.</summary>
+    public long PowerOf(Combatant c) => _e.Power(c.Entity);
 
     /// <summary>The bosses of the finished fights with their pulls, most pulls first.</summary>
     public List<(string Boss, int Pulls)> AnalysisBosses()

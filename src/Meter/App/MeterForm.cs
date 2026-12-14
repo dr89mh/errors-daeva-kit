@@ -73,6 +73,17 @@ internal sealed class MeterForm : Form
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Func<int, int, double?>? TestBest { get; set; }
 
+    /// <summary>All players worldwide (NotMeter): after a kill every row shows its rank among the class at its CP.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public IDpsBenchmarks? Worldwide { get; set; }
+
+    /// <summary>The rank of a row among all players worldwide: damage tab of a finished boss kill only.</summary>
+    public DpsRank? RankOf(RowView row) =>
+        Mode == Mode.Damage && Worldwide is { } world && _view?.Info is { Active: false, BossCode: > 0, BossBar.Dead: true } info &&
+        row.Entity != 0 && row.PerSec > 0
+            ? world.Board(info.BossCode, row.Class, row.Power)?.Rank(row.PerSec)
+            : null;
+
     /// <summary>The DPS test that just set a new best (shown as such).</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public int NewBestFight { get; set; }
@@ -556,8 +567,12 @@ internal sealed class MeterForm : Form
         // combat power: a column of small boxes in front of the numbers, so the values line up
         var showPower = _settings.ShowPower && rows.Any(x => x.Power > 0);
         var powerW = showPower ? TextRenderer.MeasureText("888.8k", _fPower).Width + K(8) : 0;
-        // the total only when the names keep some room (the 5 s column and the CP boxes take theirs first)
-        var showTotal = ClientSize.Width >= K(250) + colNow + (showPower ? powerW : 0) * (showNow ? 1 : 0);
+        // a finished kill: the rank among all players worldwide in front of the DPS (where the 5 s column was)
+        var ranks = rows.Select(RankOf).ToList();
+        var colRank = ranks.Any(x => x is not null) ? K(36) : 0;
+        // the total only when the names keep some room (the 5 s column, the ranks and the CP boxes take theirs first)
+        var showTotal = ClientSize.Width >= K(250) + colNow + (showPower ? powerW : 0) * (showNow ? 1 : 0) &&
+                        (colRank == 0 || ClientSize.Width >= K(300) + colRank + (showPower ? powerW : 0));
         var colShare = K(42);
         var colTotal = showTotal ? K(52) : 0;
         var colRate = K(52);
@@ -584,7 +599,7 @@ internal sealed class MeterForm : Form
             var iconH = r.Height - K(2);
             ClassIcons.Badge(g, row.Class, new Rectangle(tx, r.Y + (r.Height - iconH) / 2, iconH, iconH), K(4));
             tx += iconH + K(5);
-            var numbersW = colRate + colTotal + colShare + colNow + K(6);
+            var numbersW = colRate + colTotal + colShare + colNow + colRank + K(6);
             var powerSpace = showPower ? powerW + K(6) : 0;
             var nameRect = new Rectangle(tx, r.Y, Math.Max(10, r.Right - numbersW - powerSpace - tx), r.Height);
             var nameFont = row.IsSelf ? _fBold : _fText;
@@ -657,6 +672,23 @@ internal sealed class MeterForm : Form
             }
             Theme.StrShadow(g, Fmt.Compact(row.PerSec), _fBold, new Rectangle(x - colRate, r.Y, colRate, r.Height), Theme.Text, Theme.Right);
             x -= colRate;
+            if (colRank > 0 && ranks[i] is { } worldRank)
+            {
+                // a small box in the colour of the rank, the number in it
+                var bh = r.Height - K(6);
+                var box = new Rectangle(x - colRank + K(6), r.Y + (r.Height - bh) / 2, colRank - K(8), bh);
+                var rankColor = Theme.Rank(worldRank.Percent);
+                var smooth = g.SmoothingMode;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using (var path = Theme.Rounded(box, K(3)))
+                {
+                    using (var fill = new SolidBrush(Theme.Mix(Color.FromArgb(12, 13, 18), rankColor, 0.45))) g.FillPath(fill, path);
+                    using (var pen = new Pen(rankColor, Math.Max(1f, K(1)))) g.DrawPath(pen, path);
+                }
+                g.SmoothingMode = smooth;
+                Theme.Str(g, worldRank.Percent.ToString(), _fPower, box, Color.FromArgb(245, 246, 250), Theme.Center);
+            }
+            x -= colRank;
             if (showNow)
                 Theme.StrShadow(g, double.IsNaN(row.Now) ? "–" : Fmt.Compact(row.Now), _fSmall, new Rectangle(x - colNow, r.Y, colNow, r.Height),
                     NowColor, Theme.Right);

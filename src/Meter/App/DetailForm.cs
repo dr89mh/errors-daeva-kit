@@ -65,6 +65,10 @@ internal sealed class DetailForm : Form
     private readonly SkillIcons? _icons;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 500 };
     private DetailView? _view;
+
+    /// <summary>All players worldwide (NotMeter): a finished kill shows the player's rank in the head.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public IDpsBenchmarks? Worldwide { get; set; }
     private int _fightId;
     private uint _entity;
     private string? _name;
@@ -477,6 +481,10 @@ internal sealed class DetailForm : Form
         {
             var parts = new List<string> { ClassInfo.Name(v.Class) };
             if (v.Power > 0) parts.Add("CP " + Fmt.Power(v.Power));
+            if (v.Mode == Mode.Damage && Worldwide is { } world && v.Fight is { Active: false, BossCode: > 0, BossBar.Dead: true } kill &&
+                world.Board(kill.BossCode, v.Class, v.Power)?.Rank(v.PerSec) is { } rank)
+                parts.Add(L.T($"worldwide {rank.Percent} % ({rank.CpBand}, median {Fmt.Compact(rank.Median)}/s)",
+                    $"weltweit {rank.Percent} % ({rank.CpBand}, Median {Fmt.Compact(rank.Median)}/s)"));
             if (!_settings.Streamer && Servers.Name(v.Server) is { } server) parts.Add(server);
             parts.Add(v.Fight.Title);
             if (v.Fight.Zone.Length > 0) parts.Add(v.Fight.Zone);

@@ -222,6 +222,9 @@ internal sealed class MeterModule : IKitModule, IKitCollector
             };
             _icons = new SkillIcons(_settings.SkillIcons);
             _detail = new DetailForm(Engine, _settings, _icons);
+            NotMeterData.Shared.Enabled = _settings.Worldwide;
+            Meter.Worldwide = _detail.Worldwide = NotMeterData.Shared;
+            NotMeterData.Shared.Changed += WorldwideArrived;
             _menu = Theme.Menu();
             _menu.Opening += (_, _) => FillMenu(_menu.Items, forTray: false);
             FillMenu(_menu.Items, forTray: false);
@@ -471,6 +474,19 @@ internal sealed class MeterModule : IKitModule, IKitCollector
             catch (ExternalException) { }
         }
 
+        /// <summary>A NotMeter board arrived (pool thread): the meter, the details and the analysis show the ranks.</summary>
+        private void WorldwideArrived()
+        {
+            if (Meter.IsDisposed || !Meter.IsHandleCreated) return;
+            Meter.BeginInvoke(() =>
+            {
+                if (Meter.IsDisposed) return;
+                Meter.Refresh(force: true);
+                _detail.Invalidate(true);
+                _analysis?.WorldwideArrived();
+            });
+        }
+
         public void OpenAnalysis(int tab)
         {
             if (_analysis is null || _analysis.IsDisposed)
@@ -613,6 +629,13 @@ internal sealed class MeterModule : IKitModule, IKitCollector
                 _settings.Save();
                 Meter.Refresh(force: true);
             }, _settings.ShowNow));
+            items.Add(Item("Kills: rank among all players worldwide (NotMeter)", () =>
+            {
+                _settings.Worldwide = NotMeterData.Shared.Enabled = !_settings.Worldwide;
+                _settings.Save();
+                Meter.Refresh(force: true);
+                _analysis?.WorldwideArrived();
+            }, _settings.Worldwide));
             items.Add(Item("Combat power (CP) after the names", () =>
             {
                 _settings.ShowPower = !_settings.ShowPower;
@@ -648,6 +671,7 @@ internal sealed class MeterModule : IKitModule, IKitCollector
         {
             // the engine keeps counting in the core; only the windows go
             Engine.TestFinished -= TestFinished;
+            NotMeterData.Shared.Changed -= WorldwideArrived;
             try
             {
                 _timer.Stop();

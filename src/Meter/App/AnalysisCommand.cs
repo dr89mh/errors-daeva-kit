@@ -3,8 +3,9 @@ using DpsMeter.Meter;
 
 namespace DpsMeter.App;
 
-/// <summary><c>DpsMeter analysis &lt;file.pcapng …&gt; [--boss name] [--anonymous] [--html file] [--markdown]</c>: strengths
-/// and weaknesses of every raid member over the boss pulls of the recordings (one block per boss). <c>--pulls</c>: a line
+/// <summary><c>DpsMeter analysis &lt;file.pcapng …&gt; [--boss name] [--anonymous] [--html file] [--markdown] [--global]</c>:
+/// strengths and weaknesses of every raid member over the boss pulls of the recordings (one block per boss). <c>--global</c>:
+/// the damage of the kills against all players worldwide (NotMeter; fetched now, waits up to a minute). <c>--pulls</c>: a line
 /// per pull, <c>--story</c>: every pull told as in the pull view. <c>--images folder</c>: the tabs as PNG (<c>--pull N</c>
 /// the pull to show, else the one that got furthest; <c>--open 2,5</c> opens those deaths; <c>--hover 0.6,3</c> the
 /// hover box at 60 % of the pull on lane 3; <c>--tall</c> a long image of the pull tab).</summary>
@@ -16,11 +17,13 @@ public static class AnalysisCommand
         string? boss = null, html = null, images = null;
         var anonymous = false;
         var markdown = false;
+        IDpsBenchmarks? global = null;
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--boss" && i + 1 < args.Length) boss = args[++i];
             else if (args[i] is "--anonym" or "--anonymous") anonymous = true;
             else if (args[i] == "--markdown") markdown = true;
+            else if (args[i] == "--global") global = NotMeterData.Shared;
             else if (args[i] is "--story" or "--pulls" or "--tall") { }
             else if (args[i] is "--pull" or "--open" or "--hover" && i + 1 < args.Length) i++;
             else if (args[i] == "--html" && i + 1 < args.Length) html = args[++i];
@@ -41,10 +44,16 @@ public static class AnalysisCommand
             foreach (var file in files.Where(f => CaptureFiles.Readable(f, w)))
                 CaptureFileSource.ReadAll(file, raw => pipe.OnPacket(raw, "replay"));
         var fights = engine.AllFights();
+        if (global is not null)
+        {
+            var kills = engine.KillsForBenchmarks();
+            NotMeterData.Shared.Prepare(kills, TimeSpan.FromSeconds(60));
+            w.WriteLine($"NotMeter: {kills.Count(k => global.Board(k.Boss, k.Class, k.Power) is not null)} of {kills.Count} kills with a board");
+        }
         var reports = boss is not null
-            ? [RaidAnalysis.Analyze(engine, fights, boss)]
+            ? [RaidAnalysis.Analyze(engine, fights, boss, global)]
             : fights.Where(f => f.HasBoss).Select(RaidAnalysis.BossName).Where(n => n.Length > 0).Distinct()
-                .Select(b => RaidAnalysis.Analyze(engine, fights, b)).Where(r => r.Pulls > 0).ToList();
+                .Select(b => RaidAnalysis.Analyze(engine, fights, b, global)).Where(r => r.Pulls > 0).ToList();
         foreach (var r in reports)
         {
             w.WriteLine(RaidText.Format(r, markdown));

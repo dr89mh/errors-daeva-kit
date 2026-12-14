@@ -63,7 +63,17 @@ public sealed record MemberReport(string Name, int Class, bool Self, int Pulls, 
 
     /// <summary>Every death of the member, by cause and whose fault it was, the most first.</summary>
     public IReadOnlyList<DeathLine> DeathLines { get; init; } = [];
+
+    /// <summary>The member's best kill of each boss against all players worldwide of the class and CP (NotMeter); empty:
+    /// no kill, or no board for it.</summary>
+    public IReadOnlyList<GlobalRank> Global { get; init; } = [];
+
+    /// <summary>"Ludra 61 %, Ketu 72 %" (worldwide, by boss).</summary>
+    public string GlobalText => string.Join(", ", Global.Select(g => $"{g.Boss} {g.Rank.Percent} %"));
 }
+
+/// <summary>A member's best kill of a boss placed among all players worldwide (<see cref="DpsRank"/>).</summary>
+public sealed record GlobalRank(string Boss, DpsRank Rank);
 
 /// <summary>One pull: when, how long, the boss HP left (0: kill), and every member's damage per second while alive (by
 /// the shown name). The rest tells the pull second by second for the pull view.</summary>
@@ -208,10 +218,14 @@ public static class RaidAnalysis
         public readonly Dictionary<string, (uint Skill, int N, MechanicKind Kind, string? Tip)> Causes = new();
         public readonly Dictionary<string, int> AvoidableBy = new();
         public readonly List<(int Pull, string Cause, uint Skill, DeathKind Kind, string? Tip)> DeathList = new();
+        /// <summary>Best kill per boss code: damage per second of the whole fight (as NotMeter counts it), and the combat
+        /// power at the time.</summary>
+        public readonly Dictionary<uint, (string Boss, double Dps, long Power)> BestKill = new();
     }
 
-    /// <summary>Boss pulls of <paramref name="fights"/> (optionally only one boss) analysed.</summary>
-    public static RaidReport Analyze(MeterEngine engine, IReadOnlyList<Fight> fights, string? boss = null)
+    /// <summary>Boss pulls of <paramref name="fights"/> (optionally only one boss) analysed. With <paramref name="global"/>
+    /// the damage of the kills is compared with all players worldwide of the same class and CP instead of the raid.</summary>
+    public static RaidReport Analyze(MeterEngine engine, IReadOnlyList<Fight> fights, string? boss = null, IDpsBenchmarks? global = null)
     {
         var data = engine.Data;
         var pulls = fights.Where(IsPull).Where(f => boss is null || BossName(f) == boss).ToList();
@@ -264,6 +278,12 @@ public static class RaidAnalysis
                 m.ActiveMs += active;
                 if (alive >= 15_000) m.PullDps.Add(c.Damage / (alive / 1000.0));
                 pullDps[real] = alive > 0 ? c.Damage / (alive / 1000.0) : 0;
+                if (killed && bossEnemy is { Code: > 0 } be && c.Damage > 0 && duration > 0)
+                {
+                    var fightDps = c.Damage / (duration / 1000.0);
+                    if (!m.BestKill.TryGetValue(be.Code, out var bk) || fightDps > bk.Dps)
+                        m.BestKill[be.Code] = (be.Name ?? "", fightDps, engine.PowerOf(c));
+                }
                 foreach (var d in deaths)
                 {
                     m.AllDeaths++;
@@ -349,6 +369,9 @@ public static class RaidAnalysis
             var consistency = m.PullDps.Count >= 4 ? Cv(m.PullDps) : double.NaN;
             var supportShare = m.PartyDamage > 0 ? m.Support / (double)m.PartyDamage : 0;
             var display = engine.Display(m.Name, m.Class, m.Self);
+            var worldwide = global is null ? [] : m.BestKill
+                .Select(kv => global.Board(kv.Key, m.Class, kv.Value.Power) is { } board ? new GlobalRank(kv.Value.Boss, board.Rank(kv.Value.Dps)) : null)
+                .OfType<GlobalRank>().OrderByDescending(g => g.Rank.Players).ToList();
             var strengths = new List<Finding>();
             var weaknesses = new List<Finding>();
 
@@ -365,7 +388,11 @@ public static class RaidAnalysis
                 if (rank == 1 && part.Count >= 4)
                     strengths.Add(new Finding(L.T($"Highest damage of the raid ({Fmt.Compact(dps)}/s while alive)",
                         $"Höchster Schaden im Raid ({Fmt.Compact(dps)}/s solange am Leben)"), 60));
-                if (reference > 0 && dps > 0 && m.Class != 17 && (peers.Count > 0 || m.Class is not 12))
+                if (worldwide.Count > 0)
+                {
+                    if (m.Class != 17) GlobalFindings(m.Class, worldwide, strengths, weaknesses);
+                }
+                else if (reference > 0 && dps > 0 && m.Class != 17 && (peers.Count > 0 || m.Class is not 12))
                 {
                     var r = dps / reference - 1;
                     if (r >= 0.10)
@@ -467,6 +494,7 @@ public static class RaidAnalysis
                 strengths.OrderByDescending(x => x.Weight).Take(4).ToList(), weaknesses.OrderByDescending(x => x.Weight).Take(4).ToList())
             {
                 DeathLines = deathLines,
+                Global = worldwide,
             });
         }
         reports.Sort((a, b) => a.Participating != b.Participating ? b.Participating.CompareTo(a.Participating) : b.Dps.CompareTo(a.Dps));
@@ -692,6 +720,25 @@ public static class RaidAnalysis
 
     /// <summary>A boss pull: finished, at least <see cref="MinPullMs"/> long, two players or more, and the boss took damage
     /// (not a fight that only came from being hit, or a boss walking by).</summary>
+    /// <summary>The damage against all players worldwide: a strength from the best quarter on, a weakness in the lowest.</summary>
+    private static void GlobalFindings(int cls, List<GlobalRank> ranks, List<Finding> strengths, List<Finding> weaknesses)
+    {
+        var percent = (int)Math.Round(ranks.Average(g => g.Rank.Percent));
+        var first = ranks[0].Rank;
+        var who = L.T($"the {ClassInfo.Name(cls)}s with similar CP worldwide", $"der Spieler der Klasse {ClassInfo.Name(cls)} mit ähnlicher CP weltweit");
+        var detail = ranks.Count == 1
+            ? L.T($"{ranks[0].Boss}, {first.CpBand}, {first.Players} players, median {Fmt.Compact(first.Median)}/s",
+                $"{ranks[0].Boss}, {first.CpBand}, {first.Players} Spieler, Median {Fmt.Compact(first.Median)}/s")
+            : string.Join(", ", ranks.Select(g => $"{g.Boss} {g.Rank.Percent} %"));
+        if (percent >= 75)
+            strengths.Add(new Finding(L.T($"Damage better than {percent} % of {who} (NotMeter: {detail})",
+                $"Schaden besser als {percent} % {who} (NotMeter: {detail})"), 40 + (percent - 75) * 1.5));
+        else if (percent < 25)
+            weaknesses.Add(new Finding(L.T($"Damage better than only {percent} % of {who} (NotMeter: {detail})",
+                    $"Schaden besser als nur {percent} % {who} (NotMeter: {detail})"), 40 + (25 - percent) * 1.5,
+                L.T("compare the rotation tab with a stronger player of the class", "den Rotation-Reiter mit einem stärkeren Spieler der Klasse vergleichen")));
+    }
+
     public static bool IsPull(Fight f) =>
         !f.Active && f.HasBoss && f.DurationMs(0) >= MinPullMs && f.Players.Count >= 2 && f.Enemies.Values.Any(e => e.Boss && e.Damage > 0);
 

@@ -101,6 +101,7 @@ public static class RaidHtml
             stats.Add(L.T("crit", "Krit") + " " + Fmt.Pct(m.Crit));
             if (!double.IsNaN(m.BackReference)) stats.Add(L.T("back", "Rücken") + " " + Fmt.Pct(m.Back));
             if (m.MainBuff is { } buff) stats.Add($"{buff} {Fmt.Pct(m.MainBuffUptime)}");
+            if (m.Global.Count > 0) stats.Add(L.T("worldwide", "weltweit") + " " + m.GlobalText + " (NotMeter)");
             sb.Append(E(string.Join(" · ", stats))).Append("</div><ul>");
             foreach (var s in m.Strengths) sb.Append($"<li class=plus>+ {E(s.Text)}</li>");
             foreach (var w in m.Weaknesses)
