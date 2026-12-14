@@ -39,6 +39,8 @@ internal sealed class KitSettings
 
     /// <summary>The quick bar with the module icons only, without their names (the name shows when the mouse is on it).</summary>
     public bool BarIconsOnly { get; set; }
+    /// <summary>The quick bar standing upright (for a screen edge), the modules one below the other.</summary>
+    public bool BarVertical { get; set; }
     public int? BarX { get; set; }
     public int? BarY { get; set; }
 

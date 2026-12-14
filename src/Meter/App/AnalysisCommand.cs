@@ -24,7 +24,7 @@ public static class AnalysisCommand
             else if (args[i] is "--anonym" or "--anonymous") anonymous = true;
             else if (args[i] == "--markdown") markdown = true;
             else if (args[i] == "--global") global = NotMeterData.Shared;
-            else if (args[i] is "--story" or "--pulls" or "--tall") { }
+            else if (args[i] is "--story" or "--pulls" or "--tall" or "--fights") { }
             else if (args[i] is "--pull" or "--open" or "--hover" && i + 1 < args.Length) i++;
             else if (args[i] == "--html" && i + 1 < args.Length) html = args[++i];
             else if (args[i] is "--bilder" or "--images" && i + 1 < args.Length) images = args[++i];
@@ -36,14 +36,28 @@ public static class AnalysisCommand
                 "Aufruf: DpsMeter auswertung <datei.pcapng …> [--boss Name] [--anonym] [--html datei] [--markdown]"));
             return 2;
         }
-        var engine = new MeterEngine(GameData.Load()) { MaxFights = 10_000, MaxBossFights = 10_000, Streamer = anonymous };
+        var engine = new MeterEngine(GameData.Load())
+            { MaxFights = 10_000, MaxBossFights = 10_000, Streamer = anonymous, Detailed = args.Contains("--fights") };
         var history = new History(null);
         engine.FightEnded += f => history.Add(f);
         engine.RunFinished += r => history.Add(r);
+        var any = false;
         using (var pipe = new Pipeline(engine, tickWithPackets: true))
             foreach (var file in files.Where(f => CaptureFiles.Readable(f, w)))
+            {
+                // the next recording: what the last one knew of the entities would mislead (see NewRecording)
+                if (any) engine.NewRecording();
+                any = true;
                 CaptureFileSource.ReadAll(file, raw => pipe.OnPacket(raw, "replay"));
+            }
         var fights = engine.AllFights();
+        if (args.Contains("--fights"))
+            foreach (var f in fights.Where(f => f.HasBoss))
+                w.WriteLine($"fight {f.Id} {DateTimeOffset.FromUnixTimeMilliseconds(f.StartMs).ToLocalTime():HH:mm:ss} {Fmt.Duration(f.DurationMs(0))} " +
+                            $"active={f.Active} players={f.Players.Count} pull={RaidAnalysis.IsPull(f)} boss={RaidAnalysis.BossName(f)} " +
+                            $"bossDamage={f.Enemies.Values.Where(e => e.Boss).Sum(e => e.Damage)}");
+        if (args.Contains("--fights"))
+            foreach (var (k, v) in engine.Counters.Where(kv => !kv.Key.Contains(" · ")).OrderBy(kv => kv.Key)) w.WriteLine($"counter {k}: {v:#,0}");
         if (global is not null)
         {
             var kills = engine.KillsForBenchmarks();

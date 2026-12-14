@@ -18,7 +18,7 @@ namespace DaevaKit;
 /// The kit: one capture (or replay) whose packets go to every switched-on module, the tray icon, the kit window and the
 /// updater. Modules are started and stopped on the UI thread; the capture thread only calls the running ones.
 /// </summary>
-internal sealed class KitApp : ApplicationContext, IKitHost
+internal sealed class KitApp : ApplicationContext, IKitHost, IBarHost
 {
     /// <summary>Held while the live kit runs: one at a time, and the update installer waits for it.</summary>
     public const string LiveMutex = "ErrorsDaevaKit.Live";
@@ -433,6 +433,14 @@ internal sealed class KitApp : ApplicationContext, IKitHost
 
     // ----- modules ---------------------------------------------------------------------------------------------------
 
+    /// <summary>The modules as the kit has them, not started (pictures and checks).</summary>
+    public static IKitModule[] PreviewModules(KitSettings settings)
+    {
+        var meter = new MeterModule();
+        return [meter, new RaidAnsager.App.AnsagerModule(), new RadarModule(), new PingModule(settings), new ChecklistModule(),
+            new PartyModule(settings, new PartyTracker()), new CombatTextModule(settings, () => meter.Engine)];
+    }
+
     public bool IsRunning(IKitModule m)
     {
         lock (_gate) return _running.Contains(m);
@@ -717,7 +725,16 @@ internal sealed class KitApp : ApplicationContext, IKitHost
             _settings.Save();
             _bar.ApplyLayout();
         }) { Checked = _settings.BarIconsOnly });
-        items.Add(new ToolStripMenuItem("Reset the bar's position (top of the screen)", null, (_, _) => _bar.ResetPosition()));
+        items.Add(new ToolStripMenuItem("Upright (one below the other, for a screen edge)", null, (_, _) =>
+        {
+            _settings.BarVertical = !_settings.BarVertical;
+            // a place of its own was for the other shape: the new one starts at its home place
+            _settings.BarX = _settings.BarY = null;
+            _settings.Save();
+            _bar.ApplyLayout(turned: true);
+        }) { Checked = _settings.BarVertical });
+        items.Add(new ToolStripMenuItem(_settings.BarVertical ? "Reset the bar's position (left edge of the screen)"
+            : "Reset the bar's position (top of the screen)", null, (_, _) => _bar.ResetPosition()));
     }
 
     /// <summary>The saved overlay layouts, with their hotkeys Ctrl+Alt+F1 … F3.</summary>

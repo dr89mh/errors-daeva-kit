@@ -33,10 +33,11 @@ internal static class KitStyle
     }
 
     /// <summary>A red line that fades out to both sides (under the header, the quick bar's active items).</summary>
-    public static void Glow(Graphics g, Rectangle r, int alpha = 255)
+    public static void Glow(Graphics g, Rectangle r, int alpha = 255, bool vertical = false)
     {
         if (r.Width <= 0 || r.Height <= 0) return;
-        using var brush = new LinearGradientBrush(r, Color.Transparent, Color.Transparent, LinearGradientMode.Horizontal)
+        using var brush = new LinearGradientBrush(r, Color.Transparent, Color.Transparent,
+            vertical ? LinearGradientMode.Vertical : LinearGradientMode.Horizontal)
         {
             InterpolationColors = new ColorBlend
             {

@@ -140,6 +140,8 @@ At the first start the DPS meter and the raid announcer are on, the other module
     "Always show" or "Hide the quick bar", and puts it back at the top of the screen.
   - **Quick bar ▾ → Icons only:** a smaller bar with the module icons and without their names; the name shows while
     the mouse is on an icon.
+  - **Quick bar ▾ → Upright:** the bar stands upright, the modules one below the other, for a screen edge (it starts at
+    the middle of the left edge; drag it anywhere). Works with and without the names.
 - **Notification area** (red X, bottom right):
   - A left click opens the kit window.
   - A right click opens the menu with every module and its settings (also of the modules that are off).

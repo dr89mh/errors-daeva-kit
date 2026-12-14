@@ -85,6 +85,22 @@ public sealed class Entities
         _lastCast.Clear();
     }
 
+    /// <summary>A new recording begins (several read one after the other, with a gap between them): which entity was who
+    /// is of the last one. The zone, the user and the combat power stay; the names come again with the players.</summary>
+    public void Forget()
+    {
+        _players.Clear();
+        _byName.Clear();
+        _npcs.Clear();
+        _owner.Clear();
+        _ownerName.Clear();
+        _summons.Clear();
+        _active.Clear();
+        _effects.Clear();
+        _lastCast.Clear();
+        Self = 0;
+    }
+
     public void SetSelf(uint entity)
     {
         Self = entity;
@@ -156,6 +172,12 @@ public sealed class Entities
         }
         if (s.NpcCode == 0) return;
         if (_players.ContainsKey(s.Entity) && s.Entity != Self) _players.Remove(s.Entity); // id reused by a monster
+        // the same for a summon whose end the meter missed: else the hits on this monster (a boss) were lost as hits on a summon
+        if (_summons.Remove(s.Entity))
+        {
+            _owner.Remove(s.Entity);
+            _ownerName.Remove(s.Entity);
+        }
         if (!_npcs.TryGetValue(s.Entity, out var npc)) _npcs[s.Entity] = npc = new Npc();
         npc.Code = s.NpcCode;
         if (s.HpMax > 0) npc.MaxHp = s.HpMax;

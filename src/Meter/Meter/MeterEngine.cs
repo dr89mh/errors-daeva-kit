@@ -291,6 +291,24 @@ public sealed class MeterEngine(GameData data)
                 .Distinct().ToList();
     }
 
+    /// <summary>The next of several recordings read into this engine begins: the fight that ran is over, and the entities
+    /// of the last recording mean nothing any more (the game reuses their numbers after the gap between the files).</summary>
+    public void NewRecording()
+    {
+        lock (_gate)
+        {
+            End();
+            _e.Forget();
+            _dead.Clear();
+            _effects.Clear();
+            _recent.Clear();
+            _lastHp.Clear();
+            _preCasts.Clear();
+            _party.Clear();
+            _resetMs = 0;
+        }
+    }
+
     /// <summary>Combat power of a player of a fight, 0 unknown.</summary>
     public long PowerOf(Combatant c) => _e.Power(c.Entity);
 

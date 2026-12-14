@@ -222,8 +222,13 @@ internal sealed class AnalysisForm : Form
         Task.Run(() =>
         {
             using var pipe = new Pipeline(engine, tickWithPackets: true);
+            var any = false;
             foreach (var f in files.Where(f => CaptureFiles.Readable(f, TextWriter.Null)))
+            {
+                if (any) engine.NewRecording(); // the entities of the last recording would mislead
+                any = true;
                 CaptureFileSource.ReadAll(f, raw => pipe.OnPacket(raw, "replay"));
+            }
             engine.AllFights(end: true);
         }).ContinueWith(t => BeginInvoke(() =>
         {

@@ -65,10 +65,7 @@ internal static class Program
             {
                 // development: the menus of the switched-off modules, as the kit window shows them under ⋯
                 Console();
-                var kit = KitSettings.Load();
-                var meter = new DpsMeter.App.MeterModule();
-                IKitModule[] modules = [meter, new RaidAnsager.App.AnsagerModule(), new CubeRadar.Cli.RadarModule(), new PingModule(kit),
-                    new ChecklistModule(), new PartyModule(kit, new PartyTracker()), new CombatTextModule(kit, () => meter.Engine)];
+                var modules = KitApp.PreviewModules(KitSettings.Load());
                 foreach (var m in modules)
                 {
                     var items = new System.Windows.Forms.ToolStripMenuItem().DropDownItems;
@@ -79,6 +76,9 @@ internal static class Program
                 }
                 return 0;
             }
+            case "bar-preview":
+                Console();
+                return args.Length < 2 ? Usage() : QuickBar.Picture(args[1], args.Contains("--upright"), args.Contains("--icons"));
             case "combat-colors-preview":
                 Console();
                 return args.Length < 2 ? Usage() : CombatColorsForm.Picture(args[1], args[2..]);
