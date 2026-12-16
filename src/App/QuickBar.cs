@@ -31,7 +31,7 @@ internal sealed class QuickBar : Form
     private static readonly Dictionary<string, string> Labels = new()
     {
         ["meter"] = "DPS", ["ansager"] = "Announcer", ["radar"] = "Radar", ["ping"] = "Ping", ["chars"] = "Chars",
-        ["party"] = "Party", ["combat"] = "Numbers",
+        ["party"] = "Party", ["combat"] = "Numbers", ["ambush"] = "Ambush",
     };
 
     private readonly IBarHost _kit;

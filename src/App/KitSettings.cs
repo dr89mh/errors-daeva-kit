@@ -75,6 +75,18 @@ internal sealed class KitSettings
     /// <summary>The user's own colours by kind ("crit" → "#FF9624"); a kind not in it has the kit's colour.</summary>
     public Dictionary<string, string> CombatColors { get; set; } = new();
 
+    /// <summary>The Ambush helper (Assassin): its box, the warning sound before Killing Intent runs out and how early.</summary>
+    public int? AmbushX { get; set; }
+    public int? AmbushY { get; set; }
+    public bool AmbushLocked { get; set; }
+    public bool AmbushSound { get; set; } = true;
+    public int AmbushLeadMs { get; set; } = 1500;
+    public int AmbushVolume { get; set; } = 60;
+    /// <summary>Show the box only in fights (own skills in the last 30 s), not the whole time.</summary>
+    public bool AmbushOnlyFights { get; set; } = true;
+    /// <summary>A second, lower sound when the Insignia stacks reach five.</summary>
+    public bool AmbushInsigniaSound { get; set; }
+
     /// <summary>The other group of the force in a box of its own, with its own place.</summary>
     public bool PartyForceApart { get; set; }
     public int? PartyForceX { get; set; }

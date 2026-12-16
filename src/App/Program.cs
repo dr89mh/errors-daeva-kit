@@ -89,6 +89,10 @@ internal static class Program
                 // development: the party list at a moment of a recording, as a picture and as text (no window)
                 Console();
                 return args.Length < 3 ? Usage() : PartyPreview.Run(args[1..]);
+            case "ambush-preview":
+                // development: the Ambush helper's box as a picture (no window)
+                Console();
+                return args.Length < 2 ? Usage() : AmbushPreview.Run(args[1..]);
             case "report-preview":
                 // development: the "Report a problem" dialog as a picture (nothing is sent)
                 return args.Length < 2 ? Usage() : ProblemReport.Preview(args[1]);

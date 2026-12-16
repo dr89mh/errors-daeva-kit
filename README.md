@@ -16,6 +16,7 @@ capture.
 | **Character tracker** | Your characters as cards, like in the Shugo app: Odyle energy, tickets and entries straight from the game, what is about to go to waste, what is left to do today and this week. The card of the character you play sits on top of the game (see below). Keeps track in the background, also while switched off |
 | **Party list** | Your party on top of the game: class, name, HP and mana of everyone, who is dead and for how long, who is not in your instance; in a raid also the other group of the force (see below) |
 | **Damage numbers** | Your hits as numbers popping up over the game, clearer than the game's own: one number per skill with its icon, your biggest hits with a flash, heals and damage taken beside them (see below) |
+| **Ambush helper** | For Assassins: your Killing Intent stacks with the time left, your Insignia stacks, and a short sound just before Killing Intent runs out. It only shows and warns, you press Ambush yourself (see below) |
 | **Ping** | A small box with your ping to the game server, always on top |
 
 At the first start the DPS meter and the raid announcer are on, the other modules are off.
@@ -115,6 +116,26 @@ At the first start the DPS meter and the raid announcer are on, the other module
   the hex value (`#FF9624`), with a live preview; **Default** puts one back, another button all of them.
 - It takes the hits from the DPS meter's reading of the game, so it works with the meter window on or off.
 
+### Ambush helper
+
+![The Ambush helper: normal, about to run out, before the first Ambush, no stacks](docs/ambush-helper.png)
+
+For the Assassin since season 2: every Ambush (and Savage Fang) gives a stack of **Killing Intent** for 7 s, three at
+most, and every Ambush sets all of them back to 7 s. Let them run out and they are gone.
+
+- **Killing Intent:** three diamonds for the stacks, a bar with the time left (green, yellow, then red) and the
+  seconds. The thin line in the bar is where the sound comes.
+- **The sound:** a short rising double tick shortly before the stacks run out, once per run-out: press Ambush then.
+  **How early** (1 to 3 s, 1.5 s at first) and **Volume** in its menu.
+- **Insignia:** five diamonds for your Insignia stacks (15 s each), **full** at five. **Lower sound at 5 Insignia**
+  (off at first) gives a low tone when they are full.
+- The kit only reads what the game sends about your own character. **It never presses a key** – Ambush stays yours.
+  The game sends nothing about Ambush's cooldown, so the box shows none; your hotbar has it.
+- It shows only for an Assassin, only while Aion 2 is in front, and with **Only in fights (and 30 s after)** (on at
+  first) only while you use skills. Drag it with the mouse; **Locked in place (click-through)**, **Reset position** and
+  **Show a test** (nine seconds of made-up stacks, with the sound) in its menu (**⋯** on its card, or right-click it).
+- It keeps track in the background, also while switched off.
+
 ## Install
 
 1. Install **Npcap**: <https://npcap.com/#download>, with the default options. The kit uses it to read the network
@@ -150,7 +171,8 @@ Closing the window does not end the kit; use **Exit the kit** or **Exit** in the
 
 ### Overlays
 
-What all overlays share (meter, announcer, radar, ping, quick bar, character card, party list, damage numbers), under **Overlays ▾** in the kit
+What all overlays share (meter, announcer, radar, ping, quick bar, character card, party list, damage numbers, Ambush
+helper), under **Overlays ▾** in the kit
 window and in the tray menu:
 
 - **Snap to the screen edges and to each other** (on): while you drag an overlay, it snaps to the screen's edges and to

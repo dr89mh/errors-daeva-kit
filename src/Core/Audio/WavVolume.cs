@@ -19,9 +19,11 @@ public static class WavVolume
 
     /// <summary>1200 Hz for 120 ms, 20 ms pause, 1600 Hz for 160 ms (the former Console.Beep pair), with 5 ms fades
     /// against clicks; 16-bit mono.</summary>
-    public static byte[] Beep(int volumePct)
+    public static byte[] Beep(int volumePct) => Tones([(1200, 120), (0, 20), (1600, 160)], volumePct);
+
+    /// <summary>A sound of plain tones one after the other (Hz 0: a pause), with 5 ms fades against clicks; 16-bit mono.</summary>
+    public static byte[] Tones((int Hz, int Ms)[] parts, int volumePct)
     {
-        (int Hz, int Ms)[] parts = [(1200, 120), (0, 20), (1600, 160)];
         var amplitude = Gain(volumePct) * BeepPeak * short.MaxValue;
         var fade = SampleRate * 5 / 1000;
         var samples = new List<short>();

@@ -85,6 +85,12 @@ public sealed record BuffEvent(long TimeMs, uint Target, uint Buff, uint Caster,
     : GameEvent(TimeMs)
 {
     public uint Skill => Buff / 10;
+
+    /// <summary>The "level" byte of the entry (meaning not worked out yet; kept for the skill probe).</summary>
+    public byte Level { get; init; }
+
+    /// <summary>The varint of flag 04, -1 when the entry has none (meaning not worked out yet).</summary>
+    public long Extra { get; init; } = -1;
 }
 
 /// <summary><c>0E 92</c>: a buff or debuff ended early (dispelled, cancelled, its holder died).</summary>
@@ -361,17 +367,21 @@ public static class CombatDecoder
                 !Wire.TryU32(b, ref o, out var buff) || o + 16 > b.Length) return;
             var duration = BinaryPrimitives.ReadUInt64LittleEndian(b[o..]);
             o += 16; // duration, expiry
-            uint caster = 0, source = 0;
+            uint caster = 0, source = 0, extra = 0;
             if ((flags & 0x01) != 0 && !Wire.TryVarint(b, ref o, out caster)) return;
-            o++; // level
+            if (o >= b.Length) return;
+            var level = b[o++];
             if ((flags & 0x02) != 0 && !Wire.TryU32(b, ref o, out source)) return;
             o++;
-            if ((flags & 0x04) != 0 && !Wire.TryVarint(b, ref o, out _)) return;
+            if ((flags & 0x04) != 0 && !Wire.TryVarint(b, ref o, out extra)) return;
             if ((flags & 0x08) != 0) o += 4;
             if ((flags & 0x10) != 0) o += 12;
             if (o > b.Length) return;
             found.Add(new BuffEvent(t, target, buff, caster > MaxEntity ? 0 : caster,
-                duration > 24UL * 3600 * 1000 ? -1 : (long)duration, source, stack));
+                duration > 24UL * 3600 * 1000 ? -1 : (long)duration, source, stack)
+            {
+                Level = level, Extra = (flags & 0x04) != 0 ? extra : -1,
+            });
         }
         if (o != b.Length) return;
         output.AddRange(found);

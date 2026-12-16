@@ -147,7 +147,8 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IBarHost
         _clock = new ReplayClock(live: replay is null);
         var meter = new MeterModule();
         _modules = [meter, new RaidAnsager.App.AnsagerModule(), new RadarModule(), new PingModule(settings),
-            new ChecklistModule(), new PartyModule(settings, _party), new CombatTextModule(settings, () => meter.Engine)];
+            new ChecklistModule(), new PartyModule(settings, _party), new CombatTextModule(settings, () => meter.Engine),
+            new AmbushModule(settings, _ambush)];
 
         // the kit's own look at the traffic: is the game connected, and the ping
         _session = new DumpSession(OpcodeBook.Empty, new DumpOptions { WriteHeartbeats = false }, jsonlPath: null);
@@ -160,6 +161,12 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IBarHost
             if (kind == Frame.Zone && body.Length >= 4) _zone = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(body);
             if (CatchUpBuffer.Wants(kind)) _catchUp.OnFrame(kind, meta.Opcode, body, flow.TimeMs);
             if (PartyTracker.Wants(kind)) _party.OnFrame(kind, body, flow.TimeMs);
+            if (AmbushTracker.Wants(kind))
+            {
+                _ambushEvents.Clear();
+                CombatDecoder.Decode(meta.Opcode, body, flow.TimeMs, _ambushEvents);
+                foreach (var e in _ambushEvents) _ambush.OnEvent(e);
+            }
             if (kind is Frame.SelfInfo or Frame.CombatPower)
             {
                 OnCharacter(kind, body);
@@ -438,7 +445,8 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IBarHost
     {
         var meter = new MeterModule();
         return [meter, new RaidAnsager.App.AnsagerModule(), new RadarModule(), new PingModule(settings), new ChecklistModule(),
-            new PartyModule(settings, new PartyTracker()), new CombatTextModule(settings, () => meter.Engine)];
+            new PartyModule(settings, new PartyTracker()), new CombatTextModule(settings, () => meter.Engine),
+            new AmbushModule(settings, new AmbushTracker())];
     }
 
     public bool IsRunning(IKitModule m)
@@ -542,6 +550,12 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IBarHost
 
     /// <summary>The user's party and force (the party list), kept the whole time like the counters.</summary>
     private readonly PartyTracker _party = new();
+
+    /// <summary>The Assassin's Killing Intent and Insignia (the Ambush helper), kept the whole time like the party.</summary>
+    private readonly AmbushTracker _ambush = new();
+
+    /// <summary>Events of one frame for <see cref="_ambush"/> (capture thread only).</summary>
+    private readonly List<GameEvent> _ambushEvents = new();
 
     public KitCounters? Counters => _counters.Current;
 
