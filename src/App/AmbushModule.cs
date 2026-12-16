@@ -11,8 +11,8 @@ using SharpPcap;
 namespace DaevaKit;
 
 /// <summary>
-/// The Assassin's Ambush helper: Killing Intent stacks with the time left, the Insignia stacks, and a short sound before
-/// Killing Intent runs out. It only shows and warns; the user presses Ambush. The kit reads the own casts and buffs the
+/// The Assassin's Ambush helper: Bloodlust stacks with the time left, the Insignia stacks, and a short sound before
+/// Bloodlust runs out. It only shows and warns; the user presses Ambush. The kit reads the own casts and buffs the
 /// whole time (<see cref="AmbushTracker"/>), so the box is right when it is switched on.
 /// </summary>
 internal sealed class AmbushModule(KitSettings settings, AmbushTracker tracker) : IKitModule
@@ -25,8 +25,8 @@ internal sealed class AmbushModule(KitSettings settings, AmbushTracker tracker) 
     public string Name => "Ambush helper";
 
     public string Description =>
-        "For Assassins: your Killing Intent stacks with the time left, your Insignia stacks, and a short sound just before " +
-        "Killing Intent runs out. It only shows and warns – you press Ambush yourself.";
+        "For Assassins: your Bloodlust stacks with the time left, your Insignia stacks, and a short sound just before " +
+        "Bloodlust runs out. It only shows and warns – you press Ambush yourself.";
 
     public Image Icon { get; } = DrawIcon();
 
@@ -42,7 +42,7 @@ internal sealed class AmbushModule(KitSettings settings, AmbushTracker tracker) 
             if (_host.Character is { Class: > 0 and not AmbushTracker.Assassin }) return "only for Assassins";
             var v = tracker.View(_host.Now());
             if (!v.Known) return "waiting for your first Ambush";
-            return v.Stacks > 0 ? $"Killing Intent {v.Stacks}/{v.MaxStacks} · {AmbushPainter.Sec(v.RemainMs)} s" : "no Killing Intent up";
+            return v.Stacks > 0 ? $"Bloodlust {v.Stacks}/{v.MaxStacks} · {AmbushPainter.Sec(v.RemainMs)} s" : "no Bloodlust up";
         }
     }
 
@@ -84,7 +84,7 @@ internal sealed class AmbushModule(KitSettings settings, AmbushTracker tracker) 
     public void FillMenu(ToolStripItemCollection items)
     {
         items.Clear();
-        items.Add(new ToolStripMenuItem("Sound before Killing Intent runs out", null, (_, _) =>
+        items.Add(new ToolStripMenuItem("Sound before Bloodlust runs out", null, (_, _) =>
         {
             settings.AmbushSound = !settings.AmbushSound;
             settings.Save();
@@ -160,7 +160,7 @@ internal sealed class AmbushModule(KitSettings settings, AmbushTracker tracker) 
     }
 }
 
-/// <summary>The sounds: a short rising double tick before Killing Intent runs out (unlike the radar's beep), and a low
+/// <summary>The sounds: a short rising double tick before Bloodlust runs out (unlike the radar's beep), and a low
 /// single tone at five Insignia.</summary>
 internal static class AmbushSound
 {
@@ -259,7 +259,7 @@ internal sealed class AmbushOverlay : Form
         Invalidate();
     }
 
-    /// <summary>Nine seconds of made-up stacks (3 Killing Intent running out, with the sound; Insignia filling up), to
+    /// <summary>Nine seconds of made-up stacks (3 Bloodlust stacks running out, with the sound; Insignia filling up), to
     /// place the box and hear the sound without the game.</summary>
     public void Demo()
     {
@@ -414,9 +414,9 @@ internal sealed class AmbushPainter(float scale) : IDisposable
         using (var path = Theme.Rounded(new RectangleF(0.5f, 0.5f, w - 1.5f, h - 1.5f), D(7)))
             g.DrawPath(pen, path);
 
-        // Killing Intent: name, stacks, bar with the time left
+        // Bloodlust: name, stacks, bar with the time left
         var pad = D(9);
-        Theme.Str(g, "KILLING INTENT", _label, new Rectangle(pad, D(6), D(120), D(16)), Theme.Dim, Theme.Left);
+        Theme.Str(g, "BLOODLUST", _label, new Rectangle(pad, D(6), D(120), D(16)), Theme.Dim, Theme.Left);
         var pip = D(11);
         for (var i = 0; i < v.MaxStacks; i++)
         {

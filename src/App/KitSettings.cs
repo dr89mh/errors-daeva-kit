@@ -75,7 +75,7 @@ internal sealed class KitSettings
     /// <summary>The user's own colours by kind ("crit" → "#FF9624"); a kind not in it has the kit's colour.</summary>
     public Dictionary<string, string> CombatColors { get; set; } = new();
 
-    /// <summary>The Ambush helper (Assassin): its box, the warning sound before Killing Intent runs out and how early.</summary>
+    /// <summary>The Ambush helper (Assassin): its box, the warning sound before Bloodlust runs out and how early.</summary>
     public int? AmbushX { get; set; }
     public int? AmbushY { get; set; }
     public bool AmbushLocked { get; set; }

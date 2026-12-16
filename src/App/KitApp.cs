@@ -167,6 +167,8 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IBarHost
                 CombatDecoder.Decode(meta.Opcode, body, flow.TimeMs, _ambushEvents);
                 foreach (var e in _ambushEvents) _ambush.OnEvent(e);
             }
+            else if (kind == Frame.Heartbeat && body.Length == 8)
+                _ambush.OnServerTime(System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(body), flow.TimeMs);
             if (kind is Frame.SelfInfo or Frame.CombatPower)
             {
                 OnCharacter(kind, body);
@@ -551,7 +553,7 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IBarHost
     /// <summary>The user's party and force (the party list), kept the whole time like the counters.</summary>
     private readonly PartyTracker _party = new();
 
-    /// <summary>The Assassin's Killing Intent and Insignia (the Ambush helper), kept the whole time like the party.</summary>
+    /// <summary>The Assassin's Bloodlust and Insignia (the Ambush helper), kept the whole time like the party.</summary>
     private readonly AmbushTracker _ambush = new();
 
     /// <summary>Events of one frame for <see cref="_ambush"/> (capture thread only).</summary>

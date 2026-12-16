@@ -16,7 +16,7 @@ capture.
 | **Character tracker** | Your characters as cards, like in the Shugo app: Odyle energy, tickets and entries straight from the game, what is about to go to waste, what is left to do today and this week. The card of the character you play sits on top of the game (see below). Keeps track in the background, also while switched off |
 | **Party list** | Your party on top of the game: class, name, HP and mana of everyone, who is dead and for how long, who is not in your instance; in a raid also the other group of the force (see below) |
 | **Damage numbers** | Your hits as numbers popping up over the game, clearer than the game's own: one number per skill with its icon, your biggest hits with a flash, heals and damage taken beside them (see below) |
-| **Ambush helper** | For Assassins: your Killing Intent stacks with the time left, your Insignia stacks, and a short sound just before Killing Intent runs out. It only shows and warns, you press Ambush yourself (see below) |
+| **Ambush helper** | For Assassins: your Bloodlust stacks with the time left, your Insignia stacks, and a short sound just before Bloodlust runs out. It only shows and warns, you press Ambush yourself (see below) |
 | **Ping** | A small box with your ping to the game server, always on top |
 
 At the first start the DPS meter and the raid announcer are on, the other modules are off.
@@ -120,10 +120,10 @@ At the first start the DPS meter and the raid announcer are on, the other module
 
 ![The Ambush helper: normal, about to run out, before the first Ambush, no stacks](docs/ambush-helper.png)
 
-For the Assassin since season 2: every Ambush (and Savage Fang) gives a stack of **Killing Intent** for 7 s, three at
+For the Assassin since season 2: every Ambush (and Savage Fang) gives a stack of **Bloodlust** for 7 s, three at
 most, and every Ambush sets all of them back to 7 s. Let them run out and they are gone.
 
-- **Killing Intent:** three diamonds for the stacks, a bar with the time left (green, yellow, then red) and the
+- **Bloodlust:** three diamonds for the stacks, a bar with the time left (green, yellow, then red) and the
   seconds. The thin line in the bar is where the sound comes.
 - **The sound:** a short rising double tick shortly before the stacks run out, once per run-out: press Ambush then.
   **How early** (1 to 3 s, 1.5 s at first) and **Volume** in its menu.

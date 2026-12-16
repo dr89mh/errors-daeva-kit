@@ -91,6 +91,11 @@ public sealed record BuffEvent(long TimeMs, uint Target, uint Buff, uint Caster,
 
     /// <summary>The varint of flag 04, -1 when the entry has none (meaning not worked out yet).</summary>
     public long Extra { get; init; } = -1;
+
+    /// <summary>When the buff runs out, in the server's clock (Unix ms, the heartbeat's clock); 0 when unknown. Unlike
+    /// <see cref="DurationMs"/> (counted from the instance's first start) it is right also for a stack refreshed again and
+    /// again.</summary>
+    public long Expiry { get; init; }
 }
 
 /// <summary><c>0E 92</c>: a buff or debuff ended early (dispelled, cancelled, its holder died).</summary>
@@ -366,7 +371,8 @@ public static class CombatDecoder
             if (!Wire.TryU8(b, ref o, out var flags) || (flags & 0xE0) != 0 || !Wire.TryVarint(b, ref o, out var stack) ||
                 !Wire.TryU32(b, ref o, out var buff) || o + 16 > b.Length) return;
             var duration = BinaryPrimitives.ReadUInt64LittleEndian(b[o..]);
-            o += 16; // duration, expiry
+            var expiry = BinaryPrimitives.ReadUInt64LittleEndian(b[(o + 8)..]);
+            o += 16; // duration (from the instance's first start), expiry (server time, ms)
             uint caster = 0, source = 0, extra = 0;
             if ((flags & 0x01) != 0 && !Wire.TryVarint(b, ref o, out caster)) return;
             if (o >= b.Length) return;
@@ -381,6 +387,7 @@ public static class CombatDecoder
                 duration > 24UL * 3600 * 1000 ? -1 : (long)duration, source, stack)
             {
                 Level = level, Extra = (flags & 0x04) != 0 ? extra : -1,
+                Expiry = expiry is > 1_000_000_000_000 and < 10_000_000_000_000 ? (long)expiry : 0,
             });
         }
         if (o != b.Length) return;

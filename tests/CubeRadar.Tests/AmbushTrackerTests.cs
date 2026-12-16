@@ -3,7 +3,7 @@ using DpsMeter.Protocol;
 
 namespace CubeRadar.Tests;
 
-/// <summary>The Ambush helper: the cooldown frame <c>47 38</c>, Killing Intent and Insignia stacks, the warnings. The
+/// <summary>The Ambush helper: the cooldown frame <c>47 38</c>, Bloodlust and Insignia stacks, the warnings. The
 /// times are those of the season 2 recording of 16.12.26 (seconds × 1000).</summary>
 public class AmbushTrackerTests
 {
@@ -93,7 +93,7 @@ public class AmbushTrackerTests
         var t = Tracker();
         t.OnEvent(Buff(0, 79, 3_000, buff: 133500081, source: 13350008)); // Heart Gore's own buff
         t.OnEvent(Buff(0, 1, 5_000, buff: 130612471));                    // Ambush's HP Absorption effect
-        t.OnEvent(Buff(0, 2, 7_000, target: Other));                       // someone else's Killing Intent
+        t.OnEvent(Buff(0, 2, 7_000, target: Other));                       // someone else's Bloodlust
         t.OnEvent(Buff(0, 3, -1));                                         // until removed
         Assert.False(t.View(1_000).Known);
         Assert.Equal(0, t.View(1_000).Stacks);
@@ -173,6 +173,53 @@ public class AmbushTrackerTests
         Assert.True(t.TakeWarning(850_091, 1_500));
         Assert.False(t.TakeWarning(850_141, 1_500));
         Assert.False(t.TakeWarning(851_000, 1_500));
+    }
+
+    // the heartbeat: the server's clock is 1,395 ms ahead of the capture clock (16.12.26)
+    private const long Server = 1_797_416_000_000, Ahead = 1_395;
+
+    private static BuffEvent Timed(long t, uint instance, long duration, uint buff = Intent) =>
+        Buff(t, instance, duration, buff) with { Expiry = Server + t + Ahead + 7_000 };
+
+    [Fact]
+    public void Kit_started_in_the_middle_of_a_chain_takes_the_end_from_the_server()
+    {
+        // 16.12., 11:33: the kit started while the stack was 8.4 s old; the game says 15,400 ms, but the end is 7 s away
+        var t = Tracker();
+        t.OnServerTime(Server + 0 + Ahead, 0);
+        t.OnEvent(Timed(10_000, 129, 15_400));
+        var v = t.View(10_000);
+        Assert.Equal(1, v.Stacks);
+        Assert.Equal(7_000, v.RemainMs);
+        Assert.Equal(7_000, v.DurationMs);
+        Assert.Equal(0, t.View(17_000).Stacks);
+    }
+
+    [Fact]
+    public void Chain_kept_up_for_more_than_a_minute_still_counts()
+    {
+        var t = Tracker();
+        t.OnServerTime(Server + Ahead, 0);
+        for (var k = 0; k < 15; k++) t.OnEvent(Timed(k * 6_000L, 1, 7_000 + k * 6_000L)); // 91 s at the end
+        Assert.Equal(1, t.View(85_000).Stacks);
+        Assert.Equal(6_000, t.View(85_000).RemainMs);
+        // without the heartbeat too (the end from the first start)
+        var u = Tracker();
+        for (var k = 0; k < 15; k++) u.OnEvent(Buff(k * 6_000L, 1, 7_000 + k * 6_000L));
+        Assert.Equal(6_000, u.View(85_000).RemainMs);
+    }
+
+    [Fact]
+    public void A_server_end_that_does_not_fit_the_duration_is_not_believed()
+    {
+        var t = Tracker();
+        t.OnServerTime(Server + Ahead, 0);
+        t.OnEvent(Buff(1_000, 1, 7_000) with { Expiry = Server + Ahead + 1_000 + 60_000 }); // a minute: wrong clock
+        Assert.Equal(7_000, t.View(1_000).RemainMs);
+        t.OnServerTime(5, 2_000); // not a server time: the clock stays
+        t.OnEvent(Timed(3_000, 2, 7_000));
+        Assert.Equal(5_000, t.View(3_000).RemainMs); // the first one, to 8 s
+        Assert.Equal(1_000, t.View(9_000).RemainMs); // the second one, to 10 s
     }
 
     [Fact]

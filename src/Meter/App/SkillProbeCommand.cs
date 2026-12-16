@@ -26,8 +26,10 @@ public static class SkillProbeCommand
         // --ambush: the Ambush helper's tracker over the recording, its state every 500 ms and when it would sound
         var ambush = args.Contains("--ambush") ? new AmbushTracker() : null;
         long lastShown = 0;
+        var late = args.Contains("--late");
         var events = new List<GameEvent>();
         uint self = 0;
+        long serverOffset = 0;
         long t0 = -1;
         var scanned = new Dictionary<ushort, int>();
         using var session = new DumpSession(OpcodeBook.Empty, new DumpOptions { WriteHeartbeats = false }, jsonlPath: null);
@@ -39,19 +41,28 @@ public static class SkillProbeCommand
             var s = (flow.TimeMs - t0) / 1000.0;
             foreach (var e in events)
                 if (e is SelfEvent se) self = se.Entity;
+            if (Op.KindOf(meta.Opcode) == Frame.Heartbeat && body.Length == 8)
+                serverOffset = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(body) - flow.TimeMs;
             if (ambush is not null)
             {
-                if (AmbushTracker.Wants(Op.KindOf(meta.Opcode)))
-                    foreach (var e in events) ambush.OnEvent(e);
+                if (Op.KindOf(meta.Opcode) == Frame.Heartbeat && body.Length == 8 && !(late && s < from))
+                    ambush.OnServerTime(System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(body), flow.TimeMs);
+                // --late: the kit started at --from (no frames before it), as when it is started in the middle of a session
+                if (AmbushTracker.Wants(Op.KindOf(meta.Opcode)) && !(late && s < from))
+                    foreach (var e in events)
+                    {
+                        if (e is SelfEvent && s >= from) w.WriteLine($"{s,9:0.000} SELF  {((SelfEvent)e).Entity} ({Op.KindOf(meta.Opcode)})");
+                        ambush.OnEvent(e);
+                    }
                 if (s < from || s > to) return;
                 var now = flow.TimeMs;
-                if (ambush.TakeWarning(now, 1_500)) w.WriteLine($"{s,9:0.000} SOUND Killing Intent runs out in ≤1.5 s");
+                if (ambush.TakeWarning(now, 1_500)) w.WriteLine($"{s,9:0.000} SOUND Bloodlust runs out in ≤1.5 s");
                 if (ambush.TakeInsigniaFull(now)) w.WriteLine($"{s,9:0.000} SOUND 5 Insignia");
                 var v = ambush.View(now);
                 if (now - lastShown >= 500 && (v.Stacks > 0 || v.Insignia > 0))
                 {
                     lastShown = now;
-                    w.WriteLine($"{s,9:0.000} VIEW  intent {v.Stacks}/{v.MaxStacks} {v.RemainMs,5} of {v.DurationMs,5} ms · insignia {v.Insignia}/{v.MaxInsignia}");
+                    w.WriteLine($"{s,9:0.000} VIEW  bloodlust {v.Stacks}/{v.MaxStacks} {v.RemainMs,5} of {v.DurationMs,5} ms · insignia {v.Insignia}/{v.MaxInsignia}");
                 }
                 return;
             }
@@ -65,7 +76,8 @@ public static class SkillProbeCommand
                     case BuffEvent b when b.Target == self && (allBuffs || families.Contains(b.Skill / 10_000) ||
                                                                  families.Contains(b.Source / 10_000)):
                         w.WriteLine($"{s,9:0.000} BUFF  {b.Buff} {data.SkillName(b.Skill) ?? "?"} inst {b.Stack} lvl {b.Level} x {b.Extra} dur {b.DurationMs} " +
-                                    $"src {b.Source} {data.SkillName(b.Source)} caster {(b.Caster == self ? "self" : b.Caster.ToString())}");
+                                    $"src {b.Source} {data.SkillName(b.Source)} caster {(b.Caster == self ? "self" : b.Caster.ToString())}" +
+                                    (b.Expiry > 0 && serverOffset != 0 ? $" ends in {b.Expiry - serverOffset - b.TimeMs}" : $" exp {b.Expiry} srvoff {serverOffset}"));
                         break;
                     case BuffEvent b when b.Caster == self && b.Target != self && families.Contains(b.Skill / 10_000):
                         w.WriteLine($"{s,9:0.000} DEBUF {b.Buff} {data.SkillName(b.Skill) ?? "?"} on {b.Target} inst {b.Stack} lvl {b.Level} x {b.Extra} dur {b.DurationMs}");

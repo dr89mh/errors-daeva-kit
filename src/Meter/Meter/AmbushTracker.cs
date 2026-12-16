@@ -4,8 +4,8 @@ using DpsMeter.Protocol;
 namespace DpsMeter.Meter;
 
 /// <summary>What the Ambush helper shows at one moment.</summary>
-/// <param name="Known">Killing Intent has been seen since the kit started (before that the box says "press Ambush").</param>
-/// <param name="Stacks">Killing Intent stacks up now.</param>
+/// <param name="Known">Bloodlust has been seen since the kit started (before that the box says "press Ambush").</param>
+/// <param name="Stacks">Bloodlust stacks up now.</param>
 /// <param name="RemainMs">Time until the next stack runs out (0 when none is up).</param>
 /// <param name="DurationMs">Full time of that stack since its last refresh, for the bar.</param>
 /// <param name="Insignia">Insignia stacks up now.</param>
@@ -14,11 +14,12 @@ public readonly record struct AmbushView(bool Known, int Stacks, int MaxStacks, 
     int MaxInsignia, long LastCastMs);
 
 /// <summary>
-/// The Assassin's Killing Intent and Insignia stacks (season 2; KR names 살의 and 문양). Only reads what the game sends
+/// The Assassin's Bloodlust and Insignia stacks (season 2; Bloodlust in the Global client, Killing Intent in some guides;
+/// KR names 살의 and 문양). Only reads what the game sends
 /// about the user's own character: the own casts and buffs. It never presses anything; the overlay shows the state and
-/// warns before Killing Intent runs out. Thread-safe: fed on the capture thread, read on the UI thread.
+/// warns before Bloodlust runs out. Thread-safe: fed on the capture thread, read on the UI thread.
 ///
-/// Worked out on the Global recording of 16.12.26 (season 2, first day): Killing Intent is the effect 130000021 on the
+/// Worked out on the Global recording of 16.12.26 (season 2, first day): Bloodlust is the effect 130000021 on the
 /// user, 7 s, one stack from Savage Fang or Ambush; every Ambush sets all stacks up to 7 s from then and adds one (three
 /// at most). Insignia is 130000011 on the user, 15 s each, five at most; Insignia Explosion uses them all up without an
 /// end frame. Every stack is an instance of its own (<see cref="BuffEvent.Stack"/> is the instance number). The game
@@ -31,9 +32,9 @@ public sealed class AmbushTracker
     public const uint AmbushFamily = 1306;
     /// <summary>Insignia Explosion: skill codes 1313xxxx.</summary>
     public const uint ExplosionFamily = 1313;
-    /// <summary>Surging Bloodlust (1317xxxx): the game data's name for Killing Intent, in case its effect gets an id there.</summary>
+    /// <summary>Surging Bloodlust (1317xxxx): the game data's name for Bloodlust, in case its effect gets an id there.</summary>
     public const uint BloodlustFamily = 1317;
-    /// <summary>Killing Intent (season 2, 16.12.26).</summary>
+    /// <summary>Bloodlust (season 2, 16.12.26).</summary>
     public const uint IntentBuff = 130000021;
     /// <summary>Insignia (season 2, 16.12.26).</summary>
     public const uint InsigniaBuff = 130000011;
@@ -43,7 +44,7 @@ public sealed class AmbushTracker
     private readonly object _gate = new();
     private uint _self;
     private bool _known;
-    /// <summary>Killing Intent up now, per instance (game time, ms).</summary>
+    /// <summary>Bloodlust up now, per instance (game time, ms).</summary>
     private readonly Dictionary<uint, Span> _intent = new();
     /// <summary>Insignia up now, per instance.</summary>
     private readonly Dictionary<uint, Span> _insignia = new();
@@ -53,19 +54,32 @@ public sealed class AmbushTracker
     private long _lastCast;
     private long _warnedEnd;
     private bool _fiveTaken;
+    /// <summary>Server clock minus capture clock, from the heartbeat (0 = not known yet).</summary>
+    private long _serverOffset;
 
-    /// <summary>The frames the tracker needs, decoded with <see cref="CombatDecoder"/>.</summary>
+    /// <summary>The frames the tracker needs, decoded with <see cref="CombatDecoder"/> (and the heartbeat:
+    /// <see cref="OnServerTime"/>).</summary>
     public static bool Wants(Frame kind) => kind is Frame.SelfInfo or Frame.UserState or Frame.Cast or Frame.Buffs or
         Frame.Buff or Frame.BuffEnd;
 
+    /// <summary>The user's own buff. No upper limit on the time: the game's duration counts from a stack's first start, so a
+    /// stack kept up for a minute says more than 60 s.</summary>
     private static bool Mine(BuffEvent b, uint self) =>
-        self != 0 && b.Target == self && (b.Caster == self || b.Caster == 0) && b.DurationMs is >= 1_000 and <= 60_000;
+        self != 0 && b.Target == self && (b.Caster == self || b.Caster == 0) && b.DurationMs >= 1_000;
 
-    /// <summary>Killing Intent: the user's own buff 130000021 (or one of the Bloodlust family).</summary>
+    /// <summary>Bloodlust: the user's own buff 130000021 (or one of the Surging Bloodlust family, up to a minute).</summary>
     public static bool IsIntent(BuffEvent b, uint self) =>
-        Mine(b, self) && (b.Buff == IntentBuff || b.Skill / 10_000 == BloodlustFamily);
+        Mine(b, self) && (b.Buff == IntentBuff || b.Skill / 10_000 == BloodlustFamily && b.DurationMs <= 60_000);
 
     public static bool IsInsignia(BuffEvent b, uint self) => Mine(b, self) && b.Buff == InsigniaBuff;
+
+    /// <summary>The heartbeat (<c>00 36</c>, every 50 ms): the server's clock, to turn a buff's end (server time) into the
+    /// capture clock.</summary>
+    public void OnServerTime(long serverMs, long packetMs)
+    {
+        if (serverMs is < 1_000_000_000_000 or > 10_000_000_000_000) return;
+        lock (_gate) _serverOffset = serverMs - packetMs;
+    }
 
     public void OnEvent(GameEvent e)
     {
@@ -87,10 +101,10 @@ public sealed class AmbushTracker
                     break;
                 case BuffEvent b when IsIntent(b, _self):
                     _known = true;
-                    Land(_intent, b);
+                    Land(_intent, b, _serverOffset);
                     break;
                 case BuffEvent b when IsInsignia(b, _self):
-                    Land(_insignia, b);
+                    Land(_insignia, b, _serverOffset);
                     break;
                 case BuffEndEvent x when x.Target == _self && _self != 0:
                     if (x.Buff == IntentBuff || x.Buff / 100_000 == BloodlustFamily) _intent.Clear();
@@ -99,10 +113,21 @@ public sealed class AmbushTracker
             }
     }
 
-    /// <summary>A stack landed or was refreshed. The game's duration counts from the stack's first start (a refresh
-    /// after 5.85 s of a 7 s stack says 12,851 ms), so the end is the first start plus it.</summary>
-    private static void Land(Dictionary<uint, Span> stacks, BuffEvent b)
+    /// <summary>A stack landed or was refreshed. Its end comes with it in server time (always 7 s after a refresh for
+    /// Bloodlust); with the heartbeat's clock that is exact. The game's duration counts from the stack's first start (a
+    /// refresh after 5.85 s of a 7 s stack says 12,851 ms): without the heartbeat the end is the first start plus it, which
+    /// is wrong for a stack that started before the kit (16.12.: 8 s too long after a start of the kit in the game).</summary>
+    private static void Land(Dictionary<uint, Span> stacks, BuffEvent b, long serverOffset)
     {
+        if (serverOffset != 0 && b.Expiry > 0)
+        {
+            var at = b.Expiry - serverOffset;
+            if (at > b.TimeMs - 1_000 && at - b.TimeMs <= b.DurationMs + 1_000)
+            {
+                stacks[b.Stack] = new Span(b.TimeMs, b.TimeMs, Math.Max(at, b.TimeMs + 1));
+                return;
+            }
+        }
         var first = stacks.TryGetValue(b.Stack, out var was) && was.End > b.TimeMs ? was.First : b.TimeMs;
         var end = first + b.DurationMs;
         if (end <= b.TimeMs) (first, end) = (b.TimeMs, b.TimeMs + b.DurationMs); // not the stack we knew
@@ -127,7 +152,7 @@ public sealed class AmbushTracker
         foreach (var key in _insignia.Where(kv => kv.Value.End <= now).Select(kv => kv.Key).ToList()) _insignia.Remove(key);
     }
 
-    /// <summary>True once per run-out when Killing Intent has <paramref name="leadMs"/> or less left (the warning sound).
+    /// <summary>True once per run-out when Bloodlust has <paramref name="leadMs"/> or less left (the warning sound).
     /// A stack that lasts hardly longer than the lead gives none (it would sound right after the press).</summary>
     public bool TakeWarning(long now, long leadMs)
     {
