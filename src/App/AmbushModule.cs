@@ -206,7 +206,9 @@ internal sealed class AmbushOverlay : Form
     private readonly AmbushPainter _paint;
     private readonly System.Windows.Forms.Timer _timer;
     private readonly ContextMenuStrip _menu = Theme.Menu();
-    private long _demoStart = long.MinValue;
+    /// <summary>When "Show a test" was clicked (null: never). Not long.MinValue: now minus that overflows to a negative
+    /// number, and the test then ran from the start of the kit for good (1.0.29 and 1.0.30 showed only made-up stacks).</summary>
+    private long? _demoStart;
     private bool _demoWarned;
     private Point? _press;
     private Point _grab;
@@ -268,12 +270,14 @@ internal sealed class AmbushOverlay : Form
         Tick();
     }
 
-    private bool InDemo => Environment.TickCount64 - _demoStart < DemoMs;
+    private bool InDemo => DemoElapsed() is < DemoMs;
+
+    private long? DemoElapsed() => _demoStart is { } start ? Environment.TickCount64 - start : null;
 
     private AmbushView Current()
     {
         if (!InDemo) return _tracker.View(_host.Now());
-        var t = Environment.TickCount64 - _demoStart;
+        var t = DemoElapsed() ?? 0;
         const long duration = 7_000;
         var remain = Math.Max(0, duration - (t % (duration + 1_500)));
         return new AmbushView(true, remain > 0 ? 3 : 0, AmbushTracker.MaxStacks, remain, duration, (int)Math.Min(5, t / 1_200),
