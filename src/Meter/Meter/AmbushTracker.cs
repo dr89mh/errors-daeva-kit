@@ -54,8 +54,8 @@ public sealed class AmbushTracker
     private long _lastCast;
     private long _warnedEnd;
     private bool _fiveTaken;
-    /// <summary>Server clock minus capture clock, from the heartbeat (0 = not known yet).</summary>
-    private long _serverOffset;
+    /// <summary>The server's clock, from the heartbeat.</summary>
+    private readonly ServerClock _clock = new();
 
     /// <summary>The frames the tracker needs, decoded with <see cref="CombatDecoder"/> (and the heartbeat:
     /// <see cref="OnServerTime"/>).</summary>
@@ -77,8 +77,7 @@ public sealed class AmbushTracker
     /// capture clock.</summary>
     public void OnServerTime(long serverMs, long packetMs)
     {
-        if (serverMs is < 1_000_000_000_000 or > 10_000_000_000_000) return;
-        lock (_gate) _serverOffset = serverMs - packetMs;
+        lock (_gate) _clock.OnHeartbeat(serverMs, packetMs);
     }
 
     public void OnEvent(GameEvent e)
@@ -101,10 +100,10 @@ public sealed class AmbushTracker
                     break;
                 case BuffEvent b when IsIntent(b, _self):
                     _known = true;
-                    Land(_intent, b, _serverOffset);
+                    Land(_intent, b, _clock);
                     break;
                 case BuffEvent b when IsInsignia(b, _self):
-                    Land(_insignia, b, _serverOffset);
+                    Land(_insignia, b, _clock);
                     break;
                 case BuffEndEvent x when x.Target == _self && _self != 0:
                     if (x.Buff == IntentBuff || x.Buff / 100_000 == BloodlustFamily) _intent.Clear();
@@ -117,11 +116,10 @@ public sealed class AmbushTracker
     /// Bloodlust); with the heartbeat's clock that is exact. The game's duration counts from the stack's first start (a
     /// refresh after 5.85 s of a 7 s stack says 12,851 ms): without the heartbeat the end is the first start plus it, which
     /// is wrong for a stack that started before the kit (16.12.: 8 s too long after a start of the kit in the game).</summary>
-    private static void Land(Dictionary<uint, Span> stacks, BuffEvent b, long serverOffset)
+    private static void Land(Dictionary<uint, Span> stacks, BuffEvent b, ServerClock clock)
     {
-        if (serverOffset != 0 && b.Expiry > 0)
+        if (clock.ToCapture(b.Expiry) is { } at)
         {
-            var at = b.Expiry - serverOffset;
             if (at > b.TimeMs - 1_000 && at - b.TimeMs <= b.DurationMs + 1_000)
             {
                 stacks[b.Stack] = new Span(b.TimeMs, b.TimeMs, Math.Max(at, b.TimeMs + 1));

@@ -22,6 +22,11 @@ public sealed class Pipeline : IDisposable
         _session = new DumpSession(OpcodeBook.Empty, new DumpOptions { WriteHeartbeats = false }, jsonlPath: null);
         _session.Tap = (GameFlow flow, in FrameMeta meta, ReadOnlySpan<byte> body) =>
         {
+            if (Op.KindOf(meta.Opcode) == Frame.Heartbeat && body.Length == 8)
+            {
+                _engine.OnServerTime(System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(body), flow.TimeMs);
+                return;
+            }
             _events.Clear();
             CombatDecoder.Decode(meta.Opcode, body, flow.TimeMs, _events);
             foreach (var e in _events)

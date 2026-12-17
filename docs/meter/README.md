@@ -100,7 +100,10 @@ the worldwide rank after kills (can be switched off, see below).
 - **Buffs:** the second tab ranks the players by the party damage dealt while their party buffs were up (in % of the
   party's damage). In the details, *Buffs* lists every buff and debuff a player gave, with kind (party, debuff),
   targets, uptime, how often it was applied and the party damage dealt while it was up; *Buffs received* lists what
-  was on the player (from the party, their own, enemy debuffs) and their own damage while it was up.
+  was on the player (from the party, their own, enemy debuffs) and their own damage while it was up. The Assassin's
+  **Bloodlust** and **Insignia** (season 2) are there as their own buffs; a buff's end comes from the server's clock,
+  so a stack refreshed again and again (whose duration the game counts from its first start) and Insignia used up by
+  Insignia Explosion count only as long as they were really up.
 - **Debuffs:** the third tab ranks the players by how long at least one of their debuffs (damage over time, taunts,
   weakening …) was on the boss, in % of the boss's time (from the first hit on it to its death; several bosses at once
   count together; a fight without a boss counts the enemy hit hardest). The bars show the uptime itself, a full bar is

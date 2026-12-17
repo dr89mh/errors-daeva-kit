@@ -168,3 +168,32 @@ public static class Skills
     /// <summary>Elementalist spirit links (1699xxxx, 1677xxxx) use the damage opcode but are not damage.</summary>
     public static bool IsSpiritLink(uint code) => code is >= 16_990_000 and <= 16_999_999 or >= 16_770_000 and <= 16_779_999;
 }
+
+/// <summary>
+/// Class effects of season 2 whose ids sit in the basic attack's range (13000002x): no skill list names them, and the
+/// meter took them for hidden monster skills. Known so far: the Assassin's Bloodlust and Insignia (16.12.26), counted
+/// only on the player who has them (before season 2, 130000011 was a mark on the enemy).
+/// </summary>
+public static class ClassEffects
+{
+    public static bool Known(uint buff) => Name(buff) is not null;
+
+    public static string? Name(uint buff) => buff switch
+    {
+        AmbushTracker.IntentBuff => "Bloodlust",
+        AmbushTracker.InsigniaBuff => "Insignia",
+        _ => null,
+    };
+
+    /// <summary>The skill whose icon the effect shows: Ambush for Bloodlust, Insignia Explosion for Insignia.</summary>
+    public static uint? IconSkill(uint buff) => buff switch
+    {
+        AmbushTracker.IntentBuff => AmbushTracker.AmbushFamily * 10_000,
+        AmbushTracker.InsigniaBuff => AmbushTracker.ExplosionFamily * 10_000,
+        _ => null,
+    };
+
+    /// <summary>An effect a cast uses up without an end frame: Insignia Explosion takes all Insignia.</summary>
+    public static uint? UsedUpBy(uint skill, bool auto) =>
+        !auto && skill / 10_000 == AmbushTracker.ExplosionFamily ? AmbushTracker.InsigniaBuff : null;
+}

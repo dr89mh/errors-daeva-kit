@@ -149,6 +149,8 @@ public sealed class MeterEngine(GameData data)
     /// <summary>Buffs and debuffs that are up, by holder and effect id (kept across fights: a buff from before the pull
     /// counts from the first hit on).</summary>
     private readonly Dictionary<uint, Dictionary<uint, ActiveEffect>> _effects = new();
+    /// <summary>The server's clock, for the end of a buff in server time (<see cref="BuffEvent.Expiry"/>).</summary>
+    private readonly ServerClock _clock = new();
     private readonly HashSet<uint> _covered = new();
 
     /// <summary>What happened to a player lately (hits, heals, HP), for the death recap.</summary>
@@ -293,6 +295,12 @@ public sealed class MeterEngine(GameData data)
 
     /// <summary>The next of several recordings read into this engine begins: the fight that ran is over, and the entities
     /// of the last recording mean nothing any more (the game reuses their numbers after the gap between the files).</summary>
+    /// <summary>The heartbeat (<c>00 36</c>): the server's time, to place buff ends the server sends in its own clock.</summary>
+    public void OnServerTime(long serverMs, long captureMs)
+    {
+        lock (_gate) _clock.OnHeartbeat(serverMs, captureMs);
+    }
+
     public void NewRecording()
     {
         lock (_gate)
@@ -301,6 +309,7 @@ public sealed class MeterEngine(GameData data)
             _e.Forget();
             _dead.Clear();
             _effects.Clear();
+            _clock.Reset();
             _recent.Clear();
             _lastHp.Clear();
             _preCasts.Clear();
@@ -377,6 +386,9 @@ public sealed class MeterEngine(GameData data)
                 case CastEvent c:
                     _e.Cast(c);
                     RecordCast(c);
+                    // Insignia Explosion uses up all Insignia without an end frame
+                    if (ClassEffects.UsedUpBy(c.Skill, c.Auto) is { } used && _effects.TryGetValue(c.Actor, out var held) &&
+                        held.Remove(used, out var spent)) Cut(spent, c.TimeMs);
                     break;
                 case HpEvent h:
                     _e.Hp(h.Entity, h.Hp);
@@ -866,7 +878,10 @@ public sealed class MeterEngine(GameData data)
         var player = _e.IsPlayer(b.Caster) ? b.Caster : _e.OwnerOf(b.Caster);
         if (player is { } p)
         {
-            if (Skills.ClassOf(b.Skill) is < 11 or > 19) return; // potions, food, scrolls, resting, shared effects
+            // potions, food, scrolls, resting, shared effects; but the class effects of season 2 in the basic attack's range,
+            // on the player who has them (before season 2 effect 130000011 was a mark on the enemy: the old fights stay as
+            // they were)
+            if (Skills.ClassOf(b.Skill) is < 11 or > 19 && !(ClassEffects.Known(b.Buff) && b.Target == p)) return;
             caster = p;
             if (b.Target == p) kind = EffectKind.Self;
             // an enemy the party is hitting, even when it was taken for a player (a boss whose spawn the meter missed can
@@ -891,7 +906,7 @@ public sealed class MeterEngine(GameData data)
             foreach (var old in on.Where(kv => kv.Value.End <= t).Select(kv => kv.Key).ToList()) on.Remove(old);
         if (!on.TryGetValue(b.Buff, out var a) || a.End <= t || a.Caster != caster || a.Kind != kind)
             on[b.Buff] = a = new ActiveEffect { Caster = caster, Kind = kind };
-        a.End = t + b.DurationMs;
+        a.End = EndOf(b);
         if (_cur is not { Active: true } f || !EffectCounts(f, caster, b.Target, kind)) return;
         if (a.Fight == f && a.Span is { } span) span.End = a.End;
         else Track(f, b.Target, b.Buff, a, t);
@@ -908,6 +923,16 @@ public sealed class MeterEngine(GameData data)
             if (kind == EffectKind.Enemy)
                 got.From ??= _e.NpcOf(b.Caster) is { } npc ? data.NpcName(npc.Code) : f.Enemies.GetValueOrDefault(b.Caster)?.Name;
         }
+    }
+
+    /// <summary>Where a buff ends: its duration from now. Stacking effects (Bloodlust, Insignia) count their duration from a
+    /// stack's first start, so a refresh says more than is left (a 7 s Bloodlust refreshed after 3.6 s: 10,601 ms); their
+    /// end in server time is right. Only an end clearly before the duration's is taken from the server, so the jitter of
+    /// the clock never moves the ends of the other buffs.</summary>
+    private long EndOf(BuffEvent b)
+    {
+        var end = b.TimeMs + b.DurationMs;
+        return _clock.ToCapture(b.Expiry) is { } at && at > b.TimeMs && at < end - 300 ? at : end;
     }
 
     /// <summary>Same rules as for damage: in instances everyone; in the open world what touches the user or the players
@@ -1548,8 +1573,9 @@ public sealed class MeterEngine(GameData data)
         return a;
     }
 
-    /// <summary>Name of a buff: its skill (effect id / 10), else the id itself.</summary>
-    private string EffectName(uint buff) => data.SkillName(buff / 10) ?? data.SkillName(buff) ?? "#" + buff;
+    /// <summary>Name of a buff: a class effect's own name (Bloodlust), else its skill (effect id / 10), else the id itself.</summary>
+    private string EffectName(uint buff) =>
+        ClassEffects.Name(buff) ?? data.SkillName(buff / 10) ?? data.SkillName(buff) ?? "#" + buff;
 
     public string BuffLabel(uint buff) => EffectName(buff);
 

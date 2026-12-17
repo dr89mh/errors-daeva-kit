@@ -54,7 +54,7 @@ public sealed record EffectRow(uint Buff, string Name, EffectKind Kind, string? 
     long DamageUnder, double Share) : IDetailRow
 {
     /// <summary>The skill behind the effect (for its icon).</summary>
-    public uint Code => Buff / 10;
+    public uint Code => ClassEffects.IconSkill(Buff) ?? Buff / 10;
 
     /// <summary>Debuffs tab: the damage over time of the player's skill behind it (the debuff's own damage; how much more
     /// damage the boss took because of it the game does not say). 0: none, or shown on another debuff of the skill.</summary>

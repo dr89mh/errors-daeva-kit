@@ -20,9 +20,14 @@ public static class BuffProbeCommand
         var buffs = new List<BuffEvent>();
         var ends = new List<BuffEndEvent>();
         var frames = new Dictionary<string, int>();
+        // the end the server gives, on the capture clock, minus the landing (null without a heartbeat yet)
+        var clock = new ServerClock();
+        var serverEnds = new Dictionary<BuffEvent, long?>(ReferenceEqualityComparer.Instance);
         using var session = new DumpSession(OpcodeBook.Empty, new DumpOptions { WriteHeartbeats = false }, jsonlPath: null);
         session.Tap = (GameFlow flow, in FrameMeta meta, ReadOnlySpan<byte> body) =>
         {
+            if (Op.KindOf(meta.Opcode) == Frame.Heartbeat && body.Length == 8)
+                clock.OnHeartbeat(System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(body), flow.TimeMs);
             events.Clear();
             CombatDecoder.Decode(meta.Opcode, body, flow.TimeMs, events);
             if (Op.KindOf(meta.Opcode) is Frame.Buffs or Frame.Buff or Frame.BuffEnd)
@@ -38,7 +43,10 @@ public static class BuffProbeCommand
                     case PlayerEvent p: players[p.Entity] = p.Name; break;
                     case SpawnEvent s when s.NpcCode != 0 && !s.Summonish: npcs[s.Entity] = s.NpcCode; break;
                     case CastEvent c when Skills.ClassOf(c.Skill) is > 10 and var k: cls[c.Actor] = k; break;
-                    case BuffEvent b: buffs.Add(b); break;
+                    case BuffEvent b:
+                        buffs.Add(b);
+                        serverEnds[b] = clock.ToCapture(b.Expiry) - b.TimeMs;
+                        break;
                     case BuffEndEvent x: ends.Add(x); break;
                 }
         };
@@ -53,7 +61,8 @@ public static class BuffProbeCommand
         if (Array.IndexOf(args, "--targets") is var ti and >= 0 && uint.TryParse(args.ElementAtOrDefault(ti + 1), out var only))
         {
             foreach (var b in buffs.Where(b => b.Buff == only))
-                w.WriteLine($"{b.TimeMs,14} target {b.Target,8} {Who(b.Target),-8} caster {b.Caster,8} {Who(b.Caster),-8} dur {b.DurationMs}");
+                w.WriteLine($"{b.TimeMs,14} target {b.Target,8} {Who(b.Target),-8} caster {b.Caster,8} {Who(b.Caster),-8} inst {b.Stack,6} dur {b.DurationMs}" +
+                            (serverEnds[b] is { } left ? $"  server: ends in {left}" : ""));
             return 0;
         }
 
