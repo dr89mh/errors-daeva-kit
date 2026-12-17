@@ -52,6 +52,6 @@ public class KitSoundsTests
         Assert.Equal("marimba", KitSounds.Known(null, "marimba"));
         Assert.Equal("marimba", KitSounds.Known("gong", "marimba"));
         Assert.Equal("drop", KitSounds.Known("drop", "marimba"));
-        Assert.Equal(KitSounds.Wav("chime", KitSounds.Cue.Low, 60), KitSounds.Wav("gong", KitSounds.Cue.Low, 60));
+        Assert.Equal(KitSounds.Wav("chime", KitSounds.Cue.Warn, 60), KitSounds.Wav("gong", KitSounds.Cue.Warn, 60));
     }
 }

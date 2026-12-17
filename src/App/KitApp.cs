@@ -553,7 +553,7 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IBarHost
     /// <summary>The user's party and force (the party list), kept the whole time like the counters.</summary>
     private readonly PartyTracker _party = new();
 
-    /// <summary>The Assassin's Bloodlust and Insignia (the Ambush helper), kept the whole time like the party.</summary>
+    /// <summary>The Assassin's Bloodlust (the Ambush helper), kept the whole time like the party.</summary>
     private readonly AmbushTracker _ambush = new();
 
     /// <summary>Events of one frame for <see cref="_ambush"/> (capture thread only).</summary>

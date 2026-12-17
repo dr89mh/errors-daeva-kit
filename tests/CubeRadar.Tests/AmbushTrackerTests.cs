@@ -3,12 +3,12 @@ using DpsMeter.Protocol;
 
 namespace CubeRadar.Tests;
 
-/// <summary>The Ambush helper: the cooldown frame <c>47 38</c>, Bloodlust and Insignia stacks, the warnings. The
+/// <summary>The Ambush helper: the cooldown frame <c>47 38</c>, Bloodlust stacks, the warnings. The
 /// times are those of the season 2 recording of 16.12.26 (seconds × 1000).</summary>
 public class AmbushTrackerTests
 {
     private const uint Self = 1371, Other = 4100;
-    private const uint Intent = AmbushTracker.IntentBuff, Insignia = AmbushTracker.InsigniaBuff;
+    private const uint Intent = AmbushTracker.IntentBuff;
 
     private static byte[] Hex(string s) => s.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(h => Convert.ToByte(h, 16)).ToArray();
 
@@ -97,38 +97,6 @@ public class AmbushTrackerTests
         t.OnEvent(Buff(0, 3, -1));                                         // until removed
         Assert.False(t.View(1_000).Known);
         Assert.Equal(0, t.View(1_000).Stacks);
-        Assert.Equal(0, t.View(1_000).Insignia);
-    }
-
-    [Fact]
-    public void Insignia_counts_up_to_five_and_the_explosion_uses_them_up()
-    {
-        var t = Tracker();
-        // 843.192: Savage Fang gives five at once
-        for (uint i = 71; i <= 75; i++) t.OnEvent(Buff(843_192, i, 15_000, Insignia, source: 13270017));
-        Assert.Equal(5, t.View(843_300).Insignia);
-        Assert.True(t.TakeInsigniaFull(843_300));
-        Assert.False(t.TakeInsigniaFull(843_400));
-        // 843.691: Insignia Explosion (the press, not the follow-up the game sets off)
-        t.OnEvent(Cast(843_793, 13130007, kind: 0));
-        Assert.Equal(5, t.View(843_800).Insignia);
-        t.OnEvent(Cast(843_691, 13130250));
-        Assert.Equal(0, t.View(843_800).Insignia);
-        t.OnEvent(Buff(843_890, 87, 15_000, Insignia, source: 13720006));
-        Assert.Equal(1, t.View(843_900).Insignia);
-        Assert.Equal(0, t.View(858_900).Insignia); // 15 s later
-    }
-
-    [Fact]
-    public void Insignia_full_sounds_again_after_the_stacks_were_used()
-    {
-        var t = Tracker();
-        for (uint i = 1; i <= 5; i++) t.OnEvent(Buff(0, i, 15_000, Insignia));
-        Assert.True(t.TakeInsigniaFull(100));
-        t.OnEvent(Cast(200, 13130250));
-        Assert.False(t.TakeInsigniaFull(300));
-        for (uint i = 6; i <= 10; i++) t.OnEvent(Buff(400, i, 15_000, Insignia));
-        Assert.True(t.TakeInsigniaFull(500));
     }
 
     [Fact]
@@ -140,10 +108,8 @@ public class AmbushTrackerTests
         t.OnEvent(new BuffEndEvent(1_000, Self, Intent));
         Assert.Equal(0, t.View(1_000).Stacks);
         t.OnEvent(Buff(2_000, 3, 7_000));
-        t.OnEvent(Buff(2_000, 4, 15_000, Insignia));
         t.OnEvent(new SelfEvent(2_500, Self + 1));
         Assert.Equal(0, t.View(3_000).Stacks);
-        Assert.Equal(0, t.View(3_000).Insignia);
     }
 
     [Fact]

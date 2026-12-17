@@ -11,9 +11,10 @@ using SharpPcap;
 namespace DaevaKit;
 
 /// <summary>
-/// The Assassin's Ambush helper: Bloodlust stacks with the time left, the Insignia stacks, and a short sound before
-/// Bloodlust runs out. It only shows and warns; the user presses Ambush. The kit reads the own casts and buffs the
-/// whole time (<see cref="AmbushTracker"/>), so the box is right when it is switched on.
+/// The Assassin's Ambush helper: Bloodlust stacks with the time left and a short sound before Bloodlust runs out. It
+/// only shows and warns; the user presses Ambush. The kit reads the own casts and buffs the whole time
+/// (<see cref="AmbushTracker"/>), so the box is right when it is switched on. (Until 17.12.26 it showed the Insignia
+/// stacks too; they stack so fast that nobody needs to watch them.)
 /// </summary>
 internal sealed class AmbushModule(KitSettings settings, AmbushTracker tracker) : IKitModule
 {
@@ -25,8 +26,7 @@ internal sealed class AmbushModule(KitSettings settings, AmbushTracker tracker) 
     public string Name => "Ambush helper";
 
     public string Description =>
-        "For Assassins: your Bloodlust stacks with the time left, your Insignia stacks, and a short sound just before " +
-        "Bloodlust runs out. It only shows and warns – you press Ambush yourself.";
+        "For Assassins: your Bloodlust stacks with the time left, and a short sound just before Bloodlust runs out. It only shows and warns – you press Ambush yourself.";
 
     public Image Icon { get; } = DrawIcon();
 
@@ -107,7 +107,7 @@ internal sealed class AmbushModule(KitSettings settings, AmbushTracker tracker) 
                 AmbushSound.Play(settings);
             }) { Checked = settings.AmbushVolume == pct });
         items.Add(volume);
-        var style = new ToolStripMenuItem("Sound") { Enabled = settings.AmbushSound || settings.AmbushInsigniaSound };
+        var style = new ToolStripMenuItem("Sound") { Enabled = settings.AmbushSound };
         var current = KitSounds.Known(settings.AmbushSoundStyle, AmbushSound.DefaultStyle);
         foreach (var st in KitSounds.Styles)
             style.DropDownItems.Add(new ToolStripMenuItem(st.Name, null, (_, _) =>
@@ -117,12 +117,6 @@ internal sealed class AmbushModule(KitSettings settings, AmbushTracker tracker) 
                 AmbushSound.Play(settings);
             }) { Checked = current == st.Id });
         items.Add(style);
-        items.Add(new ToolStripMenuItem("Lower sound at 5 Insignia", null, (_, _) =>
-        {
-            settings.AmbushInsigniaSound = !settings.AmbushInsigniaSound;
-            settings.Save();
-            if (settings.AmbushInsigniaSound) AmbushSound.PlayInsignia(settings);
-        }) { Checked = settings.AmbushInsigniaSound });
         items.Add(new ToolStripMenuItem("Only in fights (and 30 s after)", null, (_, _) =>
         {
             settings.AmbushOnlyFights = !settings.AmbushOnlyFights;
@@ -170,32 +164,28 @@ internal sealed class AmbushModule(KitSettings settings, AmbushTracker tracker) 
     }
 }
 
-/// <summary>The sounds (see KitSounds): a short rising double note before Bloodlust runs out, and a single lower note at
-/// five Insignia, in the style the user picked.</summary>
+/// <summary>The sound (see KitSounds): a short rising double note before Bloodlust runs out, in the style the user
+/// picked.</summary>
 internal static class AmbushSound
 {
     /// <summary>A soft wooden knock: heard in a fight, not piercing like the old beeps (still there as "beep").</summary>
     public const string DefaultStyle = "marimba";
 
     private static readonly object Gate = new();
-    private static readonly Dictionary<(KitSounds.Cue Cue, string Style, int Volume), SoundPlayer> Players = new();
+    private static readonly Dictionary<(string Style, int Volume), SoundPlayer> Players = new();
 
-    public static void Play(KitSettings s) => Play(KitSounds.Cue.Warn, s);
-
-    public static void PlayInsignia(KitSettings s) => Play(KitSounds.Cue.Low, s);
-
-    private static void Play(KitSounds.Cue cue, KitSettings s)
+    public static void Play(KitSettings s)
     {
         var style = KitSounds.Known(s.AmbushSoundStyle, DefaultStyle);
         try
         {
             lock (Gate)
             {
-                if (!Players.TryGetValue((cue, style, s.AmbushVolume), out var player))
+                if (!Players.TryGetValue((style, s.AmbushVolume), out var player))
                 {
-                    player = new SoundPlayer(new MemoryStream(KitSounds.Wav(style, cue, s.AmbushVolume)));
+                    player = new SoundPlayer(new MemoryStream(KitSounds.Wav(style, KitSounds.Cue.Warn, s.AmbushVolume)));
                     player.Load();
-                    Players[(cue, style, s.AmbushVolume)] = player;
+                    Players[(style, s.AmbushVolume)] = player;
                 }
                 player.Play();
             }
@@ -275,8 +265,8 @@ internal sealed class AmbushOverlay : Form
         Invalidate();
     }
 
-    /// <summary>Nine seconds of made-up stacks (3 Bloodlust stacks running out, with the sound; Insignia filling up), to
-    /// place the box and hear the sound without the game.</summary>
+    /// <summary>Nine seconds of made-up stacks (3 Bloodlust stacks running out, with the sound), to place the box and hear
+    /// the sound without the game.</summary>
     public void Demo()
     {
         _demoStart = Environment.TickCount64;
@@ -294,8 +284,7 @@ internal sealed class AmbushOverlay : Form
         var t = DemoElapsed() ?? 0;
         const long duration = 7_000;
         var remain = Math.Max(0, duration - (t % (duration + 1_500)));
-        return new AmbushView(true, remain > 0 ? 3 : 0, AmbushTracker.MaxStacks, remain, duration, (int)Math.Min(5, t / 1_200),
-            AmbushTracker.MaxInsignia, _host.Now());
+        return new AmbushView(true, remain > 0 ? 3 : 0, AmbushTracker.MaxStacks, remain, duration, _host.Now());
     }
 
     private void Tick()
@@ -314,7 +303,6 @@ internal sealed class AmbushOverlay : Form
         else
         {
             if (_tracker.TakeWarning(now, lead) && _settings.AmbushSound) AmbushSound.Play(_settings);
-            if (_tracker.TakeInsigniaFull(now) && _settings.AmbushInsigniaSound) AmbushSound.PlayInsignia(_settings);
         }
 
         var c = _host.Character;
@@ -417,7 +405,7 @@ internal sealed class AmbushPainter(float scale) : IDisposable
     /// <summary>Seconds with one decimal, always with a point (the kit is English).</summary>
     public static string Sec(long ms) => (ms / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
 
-    public Size Size => new(D(224), D(70));
+    public Size Size => new(D(224), D(44));
 
     public void Paint(Graphics g, AmbushView v, long leadMs, bool locked, long tick)
     {
@@ -480,30 +468,6 @@ internal sealed class AmbushPainter(float scale) : IDisposable
         }
         else
             Theme.Str(g, "–", _value, new Rectangle(bar.Right, barY - D(5), timeW, barH + D(10)), Theme.Faint, Theme.Right);
-
-        // Insignia: five stacks, all of them up = time for Insignia Explosion
-        var rowY = D(44);
-        var full = v.Insignia >= v.MaxInsignia;
-        Theme.Str(g, "INSIGNIA", _label, new Rectangle(pad, rowY, D(60), D(20)), Theme.Dim, Theme.Left);
-        var gem = D(9);
-        for (var i = 0; i < v.MaxInsignia; i++)
-        {
-            var cx = pad + D(62) + i * (gem + D(5));
-            var cy = rowY + D(10);
-            PointF[] d = [new(cx, cy - gem / 2f), new(cx + gem / 2f, cy), new(cx, cy + gem / 2f), new(cx - gem / 2f, cy)];
-            if (i < v.Insignia)
-            {
-                using var fill = new SolidBrush(Theme.Accent);
-                g.FillPolygon(fill, d);
-            }
-            else
-            {
-                using var empty = new Pen(Theme.Line, D(1.5f));
-                g.DrawPolygon(empty, d);
-            }
-        }
-        Theme.Str(g, full ? "full" : $"{v.Insignia}/{v.MaxInsignia}", full ? _value : _small,
-            new Rectangle(w / 2, rowY, w / 2 - pad, D(20)), full ? Theme.Accent : Theme.Dim, Theme.Right);
     }
 
     public void Dispose()
@@ -514,7 +478,7 @@ internal sealed class AmbushPainter(float scale) : IDisposable
     }
 }
 
-/// <summary><c>DaevaKit ambush-preview &lt;png&gt; [--stacks N] [--remain ms] [--insignia N] [--unknown] [--scale %]</c>
+/// <summary><c>DaevaKit ambush-preview &lt;png&gt; [--stacks N] [--remain ms] [--unknown] [--scale %]</c>
 /// (development): the helper's box as a picture, without a window.</summary>
 internal static class AmbushPreview
 {
@@ -524,7 +488,7 @@ internal static class AmbushPreview
         long Arg(string name, long fallback) =>
             Array.IndexOf(args, name) is var i and >= 0 && long.TryParse(args.ElementAtOrDefault(i + 1), out var v) ? v : fallback;
         var view = new AmbushView(!args.Contains("--unknown"), (int)Arg("--stacks", 3), AmbushTracker.MaxStacks,
-            Arg("--remain", 4_200), 7_000, (int)Arg("--insignia", 3), AmbushTracker.MaxInsignia, 1);
+            Arg("--remain", 4_200), 7_000, 1);
         using var paint = new AmbushPainter(Arg("--scale", 100) / 100f);
         using var bmp = new Bitmap(paint.Size.Width, paint.Size.Height);
         using (var g = Graphics.FromImage(bmp)) paint.Paint(g, view, Arg("--lead", 1_500), locked: true, tick: 0);

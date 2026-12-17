@@ -2,13 +2,13 @@ namespace CubeRadar.Core.Audio;
 
 /// <summary>
 /// The kit's built-in sounds. The old ones were flat sine beeps at 1.2–1.8 kHz, where the ear is most sensitive, so they
-/// were piercing; these are struck, plucked or dropping tones that die away, mostly below 1 kHz. Every style has three
-/// cues: a new cube, the warning before Bloodlust runs out (short, it must not ring into the next one) and the lower
-/// note at five Insignia. <see cref="Classic"/> keeps the old beeps. Same style, cue and volume: same bytes.
+/// were piercing; these are struck, plucked or dropping tones that die away, mostly below 1 kHz. Every style has two
+/// cues: a new cube and the warning before Bloodlust runs out (short, it must not ring into the next one).
+/// <see cref="Classic"/> keeps the old beeps. Same style, cue and volume: same bytes.
 /// </summary>
 public static class KitSounds
 {
-    public enum Cue { Found, Warn, Low }
+    public enum Cue { Found, Warn }
 
     public sealed record Style(string Id, string Name);
 
@@ -35,8 +35,7 @@ public static class KitSounds
         Classic => cue switch
         {
             Cue.Found => WavVolume.Beep(volumePct),
-            Cue.Warn => WavVolume.Tones([(1320, 55), (0, 35), (1760, 85)], volumePct),
-            _ => WavVolume.Tones([(660, 110)], volumePct),
+            _ => WavVolume.Tones([(1320, 55), (0, 35), (1760, 85)], volumePct),
         },
         "marimba" => Marimba(cue).ToWav(volumePct),
         "drop" => Drop(cue).ToWav(volumePct),
@@ -45,7 +44,7 @@ public static class KitSounds
     };
 
     // note frequencies
-    private const double E4 = 329.63, A4 = 440.00, C5 = 523.25, D5 = 587.33, E5 = 659.26, G5 = 783.99, A5 = 880.00, C6 = 1046.50;
+    private const double A4 = 440.00, C5 = 523.25, D5 = 587.33, E5 = 659.26, G5 = 783.99, A5 = 880.00, C6 = 1046.50;
 
     /// <summary>A soft bell: the octave and the twelfth above it fade faster than the note itself.</summary>
     private static Mix Chime(Cue cue)
@@ -55,8 +54,7 @@ public static class KitSounds
         return cue switch
         {
             Cue.Found => new Mix(1400).Strike(0, G5, 4, Bell(0.4)).Strike(130, C6, 4, Bell(0.4)),
-            Cue.Warn => new Mix(650).Strike(0, E5, 3, Bell(0.18)).Strike(90, A5, 3, Bell(0.18)),
-            _ => new Mix(1000).Strike(0, C5, 4, Bell(0.3)),
+            _ => new Mix(650).Strike(0, E5, 3, Bell(0.18)).Strike(90, A5, 3, Bell(0.18)),
         };
     }
 
@@ -68,8 +66,7 @@ public static class KitSounds
         return cue switch
         {
             Cue.Found => new Mix(900).Strike(0, C5, 1, Bar(0.2)).Strike(85, E5, 1, Bar(0.2)).Strike(170, G5, 1, Bar(0.2)),
-            Cue.Warn => new Mix(550).Strike(0, G5, 1, Bar(0.13)).Strike(85, C6, 1, Bar(0.13)),
-            _ => new Mix(800).Strike(0, C5, 1, Bar(0.25)),
+            _ => new Mix(550).Strike(0, G5, 1, Bar(0.13)).Strike(85, C6, 1, Bar(0.13)),
         };
     }
 
@@ -77,16 +74,14 @@ public static class KitSounds
     private static Mix Drop(Cue cue) => cue switch
     {
         Cue.Found => new Mix(420).Drop(0, 450, 1100, 55, 0.045).Drop(120, 650, 1600, 50, 0.045),
-        Cue.Warn => new Mix(320).Drop(0, 600, 1400, 40, 0.035).Drop(90, 600, 1400, 40, 0.035),
-        _ => new Mix(480).Drop(0, 260, 620, 70, 0.07),
+        _ => new Mix(320).Drop(0, 600, 1400, 40, 0.035).Drop(90, 600, 1400, 40, 0.035),
     };
 
     /// <summary>A plucked string (Karplus–Strong), started soft so it sounds warm, not like a harpsichord.</summary>
     private static Mix Pluck(Cue cue) => cue switch
     {
         Cue.Found => new Mix(1200).Pluck(0, A4, 0.5, 1).Pluck(120, E5, 0.5, 2),
-        Cue.Warn => new Mix(600).Pluck(0, D5, 0.25, 3).Pluck(85, A5, 0.25, 4),
-        _ => new Mix(900).Pluck(0, E4, 0.45, 5),
+        _ => new Mix(600).Pluck(0, D5, 0.25, 3).Pluck(85, A5, 0.25, 4),
     };
 
     /// <summary>Notes added up in a buffer, then brought to the volume's peak.</summary>

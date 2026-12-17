@@ -57,12 +57,11 @@ public static class SkillProbeCommand
                 if (s < from || s > to) return;
                 var now = flow.TimeMs;
                 if (ambush.TakeWarning(now, 1_500)) w.WriteLine($"{s,9:0.000} SOUND Bloodlust runs out in ≤1.5 s");
-                if (ambush.TakeInsigniaFull(now)) w.WriteLine($"{s,9:0.000} SOUND 5 Insignia");
                 var v = ambush.View(now);
-                if (now - lastShown >= 500 && (v.Stacks > 0 || v.Insignia > 0))
+                if (now - lastShown >= 500 && v.Stacks > 0)
                 {
                     lastShown = now;
-                    w.WriteLine($"{s,9:0.000} VIEW  bloodlust {v.Stacks}/{v.MaxStacks} {v.RemainMs,5} of {v.DurationMs,5} ms · insignia {v.Insignia}/{v.MaxInsignia}");
+                    w.WriteLine($"{s,9:0.000} VIEW  bloodlust {v.Stacks}/{v.MaxStacks} {v.RemainMs,5} of {v.DurationMs,5} ms");
                 }
                 return;
             }

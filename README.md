@@ -16,7 +16,7 @@ capture.
 | **Character tracker** | Your characters as cards, like in the Shugo app: Odyle energy, tickets and entries straight from the game, what is about to go to waste, what is left to do today and this week. The card of the character you play sits on top of the game (see below). Keeps track in the background, also while switched off |
 | **Party list** | Your party on top of the game: class, name, HP and mana of everyone, who is dead and for how long, who is not in your instance; in a raid also the other group of the force (see below) |
 | **Damage numbers** | Your hits as numbers popping up over the game, clearer than the game's own: one number per skill with its icon, your biggest hits with a flash, heals and damage taken beside them (see below) |
-| **Ambush helper** | For Assassins: your Bloodlust stacks with the time left, your Insignia stacks, and a short sound just before Bloodlust runs out. It only shows and warns, you press Ambush yourself (see below) |
+| **Ambush helper** | For Assassins: your Bloodlust stacks with the time left, and a short sound just before Bloodlust runs out. It only shows and warns, you press Ambush yourself (see below) |
 | **Ping** | A small box with your ping to the game server, always on top |
 
 At the first start the DPS meter and the raid announcer are on, the other modules are off.
@@ -129,8 +129,8 @@ most, and every Ambush sets all of them back to 7 s. Let them run out and they a
   **Sound** in the menu picks how it sounds (Marimba at first; Soft chime, Water drop, Plucked string, or the old
   Classic beep). `DaevaKit sounds <folder>` writes all built-in sounds as .wav files to listen to.
   **How early** (1 to 3 s, 1.5 s at first) and **Volume** in its menu.
-- **Insignia:** five diamonds for your Insignia stacks (15 s each), **full** at five. **Lower sound at 5 Insignia**
-  (off at first) gives a low tone when they are full.
+- No Insignia: they stack so fast that the box does not need to show them. Their uptime is in the DPS meter
+  (your row → **Buffs received**).
 - The kit only reads what the game sends about your own character. **It never presses a key** – Ambush stays yours.
   The game sends nothing about Ambush's cooldown, so the box shows none; your hotbar has it.
 - It shows only for an Assassin, only while Aion 2 is in front, and with **Only in fights (and 30 s after)** (on at

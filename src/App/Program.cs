@@ -113,7 +113,6 @@ internal static class Program
         {
             (CubeRadar.Core.Audio.KitSounds.Cue.Found, "new cube"),
             (CubeRadar.Core.Audio.KitSounds.Cue.Warn, "Bloodlust warning"),
-            (CubeRadar.Core.Audio.KitSounds.Cue.Low, "5 Insignia"),
         };
         var styles = CubeRadar.Core.Audio.KitSounds.Styles;
         for (var i = 0; i < styles.Count; i++)
