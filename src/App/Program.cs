@@ -76,6 +76,10 @@ internal static class Program
                 }
                 return 0;
             }
+            case "logo-preview":
+                // development: the frames of the animated logo in the window header as a picture
+                Console();
+                return args.Length < 2 ? Usage() : KitStyle.LogoPicture(args[1]);
             case "bar-preview":
                 Console();
                 return args.Length < 2 ? Usage() : QuickBar.Picture(args[1], args.Contains("--upright"), args.Contains("--icons"));

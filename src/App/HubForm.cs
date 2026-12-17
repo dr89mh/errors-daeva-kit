@@ -245,26 +245,69 @@ internal sealed class HubForm : Form
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-    /// <summary>Icon, name, version and what the kit sees of the game.</summary>
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (Visible) _header.PlayIntro();
+    }
+
+    /// <summary>Icon, name, version and what the kit sees of the game. The logo plays the guild's animated logo once
+    /// when the window opens, and again on a click on it.</summary>
     private sealed class HeaderPanel : Control
     {
         private readonly KitApp _kit;
         private readonly Font _title = Theme.Ui(15f, FontStyle.Bold);
         private readonly Font _text = Theme.Ui(9.5f);
+        private readonly System.Windows.Forms.Timer _introTimer = new() { Interval = KitStyle.IntroFrameMs / 2 };
+        private readonly System.Diagnostics.Stopwatch _introClock = new();
+        private int _frame = -1; // frame of the animated logo; -1 = the still logo
 
         public HeaderPanel(KitApp kit)
         {
             _kit = kit;
             DoubleBuffered = true;
             BackColor = Theme.Header;
+            _introTimer.Tick += (_, _) => NextFrame();
+        }
+
+        private int D(int px) => (int)Math.Round(px * DeviceDpi / 96f);
+
+        private Rectangle LogoRect => new(D(10), (Height - D(60)) / 2, D(60), D(60));
+
+        public void PlayIntro()
+        {
+            if (!SystemInformation.UIEffectsEnabled) return; // Windows animations switched off
+            _introClock.Restart();
+            _frame = 0;
+            _introTimer.Start();
+            Invalidate(LogoRect);
+        }
+
+        private void NextFrame()
+        {
+            var frame = (int)(_introClock.ElapsedMilliseconds / KitStyle.IntroFrameMs);
+            if (frame >= KitStyle.IntroFrames)
+            {
+                _introTimer.Stop();
+                frame = -1;
+            }
+            if (frame == _frame) return;
+            _frame = frame;
+            Invalidate(LogoRect);
+        }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            if (e.Button == MouseButtons.Left && LogoRect.Contains(e.Location)) PlayIntro();
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             Theme.Setup(g);
-            int D(int px) => (int)Math.Round(px * DeviceDpi / 96f);
-            KitStyle.DrawLogo(g, new Rectangle(D(10), (Height - D(60)) / 2, D(60), D(60)));
+            if (_frame >= 0) KitStyle.DrawIntro(g, LogoRect, _frame);
+            else KitStyle.DrawLogo(g, LogoRect);
             // two-tone title like the guild tag: "Errors" in red, "Daeva Kit" in white
             const TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
                                           TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
@@ -288,6 +331,7 @@ internal sealed class HubForm : Form
         {
             if (disposing)
             {
+                _introTimer.Dispose();
                 _title.Dispose();
                 _text.Dispose();
             }

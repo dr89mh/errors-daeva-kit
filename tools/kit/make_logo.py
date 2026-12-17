@@ -1,88 +1,163 @@
-"""Draws the guild logo of Error (a red X) for the Daeva Kit.
+"""Makes the kit's logo files from the guild's animated logo (Error's red X, the GIF of the Discord server).
 
-Writes src/App/assets/errorx.png (512 px, with a soft glow, for the window and the quick bar) and
-src/App/assets/daevakit.ico (16..256 px, without glow so it stays crisp in the notification area).
-Run: python -I tools/kit/make_logo.py   (needs Pillow)
+Writes to src/App/assets:
+  errorx.png        512 px, the last frame: the X with its own glow, the black background made transparent
+                    (window header when idle, quick bar)
+  errorx-intro.png  the frames from the first flash on, in rows of 10 cells of 128 px (the intro in the window header)
+  daevakit.ico      16..256 px, the X alone without glow, cropped to fill its square (exe, taskbar, tray)
+
+Run: python -I tools/kit/make_logo.py <logo.gif> [--out <folder>]   (needs Pillow)
 """
-import math
+import argparse
 import os
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageSequence, ImageStat
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-OUT = os.path.join(ROOT, "src", "App", "assets")
+ASSETS = os.path.join(ROOT, "src", "App", "assets")
 
-S = 1024  # drawn large, scaled down at the end
+SIZE = 512  # the GIF is 512 x 512
+CELL = 128  # one frame in the sheet
+COLS = 10
+
+# The X in the GIF: two bars, cut flat at the top (y 92) and the bottom (y 421), measured on its neon edges.
+TOP, BOTTOM = 92, 421
+BAR_DOWN = [(65, TOP), (172, TOP), (444.5, BOTTOM), (336, BOTTOM)]  # from top left to bottom right
+BAR_UP = [(337, TOP), (446, TOP), (173, BOTTOM), (64, BOTTOM)]  # from bottom left to top right
+
+FLOOR = 22  # brightness of the faint haze around the glow that becomes fully transparent
+EDGE = 48  # px at the border of the square over which the glow fades out (the GIF cuts it off there)
 
 
-def x_mask(size, margin, width):
-    """The X: two bars at 45 degrees, cut flat at the top and bottom like a bold letter."""
-    m = Image.new("L", (size, size), 0)
+def frames(path):
+    gif = Image.open(path)
+    out = [f.convert("RGB") for f in ImageSequence.Iterator(gif)]
+    if out[0].size != (SIZE, SIZE):
+        out = [f.resize((SIZE, SIZE), Image.LANCZOS) for f in out]
+    return out, gif.info.get("duration", 40)
+
+
+def x_mask(size, grow=0.0):
+    """The X as a soft mask (drawn 4x larger), optionally grown by some pixels of the 512 px logo."""
+    k = 4
+    m = Image.new("L", (size * k, size * k), 0)
     d = ImageDraw.Draw(m)
-    w = width * math.sqrt(2)  # horizontal width of a 45-degree bar
-    top, bottom = margin, size - margin
-    left, right = margin, size - margin
-    d.polygon([(left, top), (left + w, top), (right, bottom), (right - w, bottom)], fill=255)
-    d.polygon([(right, top), (right - w, top), (left, bottom), (left + w, bottom)], fill=255)
-    return m
+    f = size * k / SIZE
+    for bar in (BAR_DOWN, BAR_UP):
+        d.polygon([(x * f, y * f) for x, y in bar], fill=255)
+    if grow > 0:
+        m = m.filter(ImageFilter.MaxFilter(int(grow * f) * 2 + 1))
+    return m.resize((size, size), Image.LANCZOS)
 
 
-def vertical_gradient(size, top_rgb, bottom_rgb):
-    g = Image.new("RGB", (size, size))
-    px = g.load()
-    for y in range(size):
-        t = y / (size - 1)
-        c = tuple(int(a + (b - a) * t) for a, b in zip(top_rgb, bottom_rgb))
-        for x in range(size):
-            px[x, y] = c
-    return g
+def key(img):
+    """Light on black -> colour with transparency (the black becomes see-through, the glow stays a glow).
+
+    The frames are light added to black, so each pixel already is colour x alpha: alpha follows the brightest channel,
+    the colour is that pixel brightened to full strength. The faint haze below FLOOR and the glow near the border go."""
+    size = img.width
+    edge = EDGE * size / SIZE
+    out = []
+    pixels = img.get_flattened_data() if hasattr(img, "get_flattened_data") else img.getdata()
+    for i, (r, g, b) in enumerate(pixels):
+        m = max(r, g, b)
+        if m <= FLOOR:
+            out.append((0, 0, 0, 0))
+            continue
+        a = (m - FLOOR) / (255 - FLOOR)
+        x, y = i % size, i // size
+        d = min(x, y, size - 1 - x, size - 1 - y)
+        if d < edge:
+            t = d / edge
+            a *= t * t * (3 - 2 * t)
+        out.append((r * 255 // m, g * 255 // m, b * 255 // m, int(a * 255 + 0.5)))
+    res = Image.new("RGBA", img.size)
+    res.putdata(out)
+    return res
 
 
-def logo(glow):
-    margin = int(S * (0.16 if glow else 0.05))  # room for the glow; the icon fills its square
-    bar = int(S * 0.17)
-    mask = x_mask(S, margin, bar)
+def logo(last):
+    """The last frame: the X itself opaque, its glow and neon edges keyed."""
+    glow = key(last)
+    body = last.convert("RGBA")
+    body.putalpha(x_mask(SIZE))
+    return Image.alpha_composite(glow, body)
 
-    canvas = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    if glow:
-        halo = mask.filter(ImageFilter.MaxFilter(41)).filter(ImageFilter.GaussianBlur(S * 0.045))
-        glow_layer = Image.new("RGBA", (S, S), (235, 20, 30, 0))
-        glow_layer.putalpha(halo.point(lambda v: int(v * 0.55)))
-        canvas = Image.alpha_composite(canvas, glow_layer)
 
-    # dark outline around the X
-    outline = mask.filter(ImageFilter.MaxFilter(int(S * 0.035) | 1))
-    dark = Image.new("RGBA", (S, S), (22, 4, 6, 255))
-    dark.putalpha(outline)
-    canvas = Image.alpha_composite(canvas, dark)
+def sheet(all_frames):
+    """The frames from the first flash on (before it the GIF shows the X dimmed, the end of its loop).
 
-    # body: bright red at the top to deep red at the bottom
-    body = vertical_gradient(S, (255, 70, 66), (150, 8, 18)).convert("RGBA")
-    body.putalpha(mask)
-    canvas = Image.alpha_composite(canvas, body)
+    Keyed alone, the dark shading in the middle of the X would turn see-through and the last frame would differ from
+    the still logo. So once the X stands (close to the last frame), its body is opaque, as in logo(); while it forms,
+    it fades in."""
+    # scaling the frames on black first is right: on black the pixels are already colour x alpha
+    small = [f.resize((CELL, CELL), Image.LANCZOS) for f in all_frames]
+    mask = x_mask(CELL)
+    rest = small[-1]
+    rest_light = ImageStat.Stat(rest.convert("L"), mask).mean[0]
 
-    # bevel: a light edge at the top left, a dark edge at the bottom right
-    shift = int(S * 0.012)
-    inner = mask.filter(ImageFilter.MinFilter(int(S * 0.02) | 1))
-    light = ImageChops.subtract(mask, ImageChops.offset(inner, shift, shift))
-    shade = ImageChops.subtract(mask, ImageChops.offset(inner, -shift, -shift))
-    hi = Image.new("RGBA", (S, S), (255, 170, 160, 0))
-    hi.putalpha(light.point(lambda v: int(v * 0.55)))
-    lo = Image.new("RGBA", (S, S), (70, 0, 8, 0))
-    lo.putalpha(shade.point(lambda v: int(v * 0.6)))
-    canvas = Image.alpha_composite(canvas, hi)
-    canvas = Image.alpha_composite(canvas, lo)
-    return canvas
+    def light(f):
+        return ImageStat.Stat(f.convert("L"), mask).mean[0] / rest_light
+
+    start = next((i for i, f in enumerate(small) if light(f) >= 2), 0)
+    small = small[start:]
+    rows = (len(small) + COLS - 1) // COLS
+    s = Image.new("RGBA", (COLS * CELL, rows * CELL), (0, 0, 0, 0))
+    stands = False
+    for i, f in enumerate(small):
+        ratio = light(f)
+        same = f.point(lambda v: min(255, int(v / max(ratio, 0.05))))  # brightness evened out
+        diff = ImageStat.Stat(ImageChops.difference(same, rest).convert("L"), mask).mean[0]
+        weight = max(0.0, min(1.0, (24 - diff) / 10)) * min(1.0, ratio)
+        stands = stands or weight >= 0.9  # once it stands it stays (the second flash runs over the X)
+        body = f.convert("RGBA")
+        body.putalpha(mask.point(lambda v: int(v * (1.0 if stands else weight))))
+        s.paste(Image.alpha_composite(key(f), body), ((i % COLS) * CELL, (i // COLS) * CELL))
+    return s, len(small)
+
+
+def icon(last):
+    """The X alone (with its neon edges), cropped to a square; the small sizes a bit brighter."""
+    body = last.convert("RGBA")
+    body.putalpha(x_mask(SIZE, grow=2))
+    left, right = min(x for x, _ in BAR_UP + BAR_DOWN), max(x for x, _ in BAR_UP + BAR_DOWN)
+    side = int(right - left) + 12
+    cx, cy = (left + right) / 2, (TOP + BOTTOM) / 2
+    box = (int(cx - side / 2), int(cy - side / 2), int(cx - side / 2) + side, int(cy - side / 2) + side)
+    sq = body.crop(box)
+    images = {}
+    for n in (256, 128, 64, 48, 40, 32, 24, 20, 16):
+        im = sq.resize((n, n), Image.LANCZOS)
+        if n < 64:
+            # the middle of the X is nearly black in the GIF; small icons would lose the X on a dark taskbar
+            t = (64 - n) / 48  # 0 at 64 px, 1 at 16 px
+            lift, add = 1.0 + 0.85 * t, 36 * t
+            r, g, b, a = im.split()
+            r = r.point(lambda v: min(255, int(v * lift + add)))
+            g = g.point(lambda v: min(255, int(v * lift)))
+            b = b.point(lambda v: min(255, int(v * lift + add / 5)))
+            im = Image.merge("RGBA", (r, g, b, a))
+        images[n] = im
+    return images
 
 
 def main():
-    os.makedirs(OUT, exist_ok=True)
-    logo(glow=True).resize((512, 512), Image.LANCZOS).save(os.path.join(OUT, "errorx.png"))
-    plain = logo(glow=False)
-    sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]
-    frames = [plain.resize((s, s), Image.LANCZOS) for s in sizes]
-    frames[-1].save(os.path.join(OUT, "daevakit.ico"), sizes=[(s, s) for s in sizes], append_images=frames[:-1])
-    print("written:", os.path.join(OUT, "errorx.png"), os.path.join(OUT, "daevakit.ico"))
+    p = argparse.ArgumentParser()
+    p.add_argument("gif")
+    p.add_argument("--out", default=ASSETS)
+    args = p.parse_args()
+
+    all_frames, duration = frames(args.gif)
+    os.makedirs(args.out, exist_ok=True)
+    logo(all_frames[-1]).save(os.path.join(args.out, "errorx.png"), optimize=True)
+    intro, count = sheet(all_frames)
+    intro.save(os.path.join(args.out, "errorx-intro.png"), optimize=True)
+    images = icon(all_frames[-1])
+    sizes = sorted(images)
+    images[256].save(os.path.join(args.out, "daevakit.ico"), format="ICO", sizes=[(n, n) for n in sizes],
+                     append_images=[images[n] for n in sizes if n != 256])
+    print(f"intro: {count} of {len(all_frames)} frames, {duration} ms each, {COLS} columns of {CELL} px"
+          " (KitStyle.IntroFrames and IntroFrameMs must match)")
 
 
 if __name__ == "__main__":
