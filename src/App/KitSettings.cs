@@ -82,6 +82,8 @@ internal sealed class KitSettings
     public bool AmbushSound { get; set; } = true;
     public int AmbushLeadMs { get; set; } = 1500;
     public int AmbushVolume { get; set; } = 60;
+    /// <summary>The style of both sounds (KitSounds.Styles; "beep" = the old beeps).</summary>
+    public string AmbushSoundStyle { get; set; } = DaevaKit.AmbushSound.DefaultStyle;
     /// <summary>Show the box only in fights (own skills in the last 30 s), not the whole time.</summary>
     public bool AmbushOnlyFights { get; set; } = true;
     /// <summary>A second, lower sound when the Insignia stacks reach five.</summary>

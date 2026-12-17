@@ -104,14 +104,24 @@ internal sealed class AmbushModule(KitSettings settings, AmbushTracker tracker) 
             {
                 settings.AmbushVolume = pct;
                 settings.Save();
-                AmbushSound.Play(pct);
+                AmbushSound.Play(settings);
             }) { Checked = settings.AmbushVolume == pct });
         items.Add(volume);
+        var style = new ToolStripMenuItem("Sound") { Enabled = settings.AmbushSound || settings.AmbushInsigniaSound };
+        var current = KitSounds.Known(settings.AmbushSoundStyle, AmbushSound.DefaultStyle);
+        foreach (var st in KitSounds.Styles)
+            style.DropDownItems.Add(new ToolStripMenuItem(st.Name, null, (_, _) =>
+            {
+                settings.AmbushSoundStyle = st.Id;
+                settings.Save();
+                AmbushSound.Play(settings);
+            }) { Checked = current == st.Id });
+        items.Add(style);
         items.Add(new ToolStripMenuItem("Lower sound at 5 Insignia", null, (_, _) =>
         {
             settings.AmbushInsigniaSound = !settings.AmbushInsigniaSound;
             settings.Save();
-            if (settings.AmbushInsigniaSound) AmbushSound.PlayInsignia(settings.AmbushVolume);
+            if (settings.AmbushInsigniaSound) AmbushSound.PlayInsignia(settings);
         }) { Checked = settings.AmbushInsigniaSound });
         items.Add(new ToolStripMenuItem("Only in fights (and 30 s after)", null, (_, _) =>
         {
@@ -160,28 +170,32 @@ internal sealed class AmbushModule(KitSettings settings, AmbushTracker tracker) 
     }
 }
 
-/// <summary>The sounds: a short rising double tick before Bloodlust runs out (unlike the radar's beep), and a low
-/// single tone at five Insignia.</summary>
+/// <summary>The sounds (see KitSounds): a short rising double note before Bloodlust runs out, and a single lower note at
+/// five Insignia, in the style the user picked.</summary>
 internal static class AmbushSound
 {
+    /// <summary>A soft wooden knock: heard in a fight, not piercing like the old beeps (still there as "beep").</summary>
+    public const string DefaultStyle = "marimba";
+
     private static readonly object Gate = new();
-    private static readonly Dictionary<(string Kind, int Volume), SoundPlayer> Players = new();
+    private static readonly Dictionary<(KitSounds.Cue Cue, string Style, int Volume), SoundPlayer> Players = new();
 
-    public static void Play(int volumePct) => Play("warn", [(1320, 55), (0, 35), (1760, 85)], volumePct);
+    public static void Play(KitSettings s) => Play(KitSounds.Cue.Warn, s);
 
-    public static void PlayInsignia(int volumePct) => Play("insignia", [(660, 110)], volumePct);
+    public static void PlayInsignia(KitSettings s) => Play(KitSounds.Cue.Low, s);
 
-    private static void Play(string kind, (int Hz, int Ms)[] tones, int volumePct)
+    private static void Play(KitSounds.Cue cue, KitSettings s)
     {
+        var style = KitSounds.Known(s.AmbushSoundStyle, DefaultStyle);
         try
         {
             lock (Gate)
             {
-                if (!Players.TryGetValue((kind, volumePct), out var player))
+                if (!Players.TryGetValue((cue, style, s.AmbushVolume), out var player))
                 {
-                    player = new SoundPlayer(new MemoryStream(WavVolume.Tones(tones, volumePct)));
+                    player = new SoundPlayer(new MemoryStream(KitSounds.Wav(style, cue, s.AmbushVolume)));
                     player.Load();
-                    Players[(kind, volumePct)] = player;
+                    Players[(cue, style, s.AmbushVolume)] = player;
                 }
                 player.Play();
             }
@@ -294,13 +308,13 @@ internal sealed class AmbushOverlay : Form
             if (!_demoWarned && v.Stacks > 0 && v.RemainMs <= lead)
             {
                 _demoWarned = true;
-                if (_settings.AmbushSound) AmbushSound.Play(_settings.AmbushVolume);
+                if (_settings.AmbushSound) AmbushSound.Play(_settings);
             }
         }
         else
         {
-            if (_tracker.TakeWarning(now, lead) && _settings.AmbushSound) AmbushSound.Play(_settings.AmbushVolume);
-            if (_tracker.TakeInsigniaFull(now) && _settings.AmbushInsigniaSound) AmbushSound.PlayInsignia(_settings.AmbushVolume);
+            if (_tracker.TakeWarning(now, lead) && _settings.AmbushSound) AmbushSound.Play(_settings);
+            if (_tracker.TakeInsigniaFull(now) && _settings.AmbushInsigniaSound) AmbushSound.PlayInsignia(_settings);
         }
 
         var c = _host.Character;

@@ -98,7 +98,7 @@ internal sealed class RadarModule : IKitModule
         var s = RadarSettings.Load(Path.Combine(AppPaths.DataDir, "settings.json"));
         var actions = new OverlayActions(
             Quit: () => { },
-            TestSound: () => CubeSound.Play(s.SoundFile, s.SoundVolumePct),
+            TestSound: () => CubeSound.Play(s.SoundFile, s.SoundStyle, s.SoundVolumePct),
             GetNorth: () => s.North ?? "-y",
             SetNorth: north =>
             {
@@ -271,7 +271,7 @@ internal sealed class RadarModule : IKitModule
 
         private void PlaySound()
         {
-            if (CubeSound.Play(_settings.SoundFile, _settings.SoundVolumePct) is { } note) Log(note);
+            if (CubeSound.Play(_settings.SoundFile, _settings.SoundStyle, _settings.SoundVolumePct) is { } note) Log(note);
         }
 
         private void SetNorth(string north)

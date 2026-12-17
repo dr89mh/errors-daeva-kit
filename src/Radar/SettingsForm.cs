@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
+using CubeRadar.Core.Audio;
 
 namespace CubeRadar.Cli;
 
@@ -106,6 +107,17 @@ internal sealed class SettingsForm : Form
         test.Click += (_, _) => actions.TestSound();
         Full(Flow(sound, test));
 
+        var styles = KitSounds.Styles;
+        var styleId = KitSounds.Known(settings.SoundStyle, RadarSettings.DefaultSoundStyle);
+        var style = Combo(styles.Select(st => st.Name), styles.ToList().FindIndex(st => st.Id == styleId));
+        style.SelectedIndexChanged += (_, _) =>
+        {
+            settings.SoundStyle = styles[style.SelectedIndex].Id;
+            Save();
+            actions.TestSound();
+        };
+        Row("Sound", style);
+
         var volume = new TrackBar { Minimum = 5, Maximum = 100, TickFrequency = 10, SmallChange = 5, LargeChange = 10, Width = 200,
             Value = Math.Clamp(settings.SoundVolumePct, 5, 100), BackColor = Bg };
         var volumeText = new Label { AutoSize = true, ForeColor = Muted, Text = $"{volume.Value} %", Margin = new Padding(6, 8, 0, 0) };
@@ -132,7 +144,7 @@ internal sealed class SettingsForm : Form
             settings.SoundFile = file.Text = dlg.FileName;
             Save();
         };
-        var clear = Btn("Default beep");
+        var clear = Btn("Use the built-in sound");
         clear.Click += (_, _) => { settings.SoundFile = null; file.Text = ""; Save(); };
         Row("Own .wav (optional)", Flow(file, browse, clear));
 

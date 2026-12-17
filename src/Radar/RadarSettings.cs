@@ -60,7 +60,10 @@ internal sealed class RadarSettings
     public int CubeExpireMinutes { get; set; } = 10;
     /// <summary>Sound when a new cube appears.</summary>
     public bool SoundEnabled { get; set; } = true;
-    /// <summary>Optional .wav played instead of the beep.</summary>
+    /// <summary>The built-in sound (KitSounds.Styles; "beep" = the old two-tone beep).</summary>
+    public string SoundStyle { get; set; } = DefaultSoundStyle;
+    public const string DefaultSoundStyle = "chime";
+    /// <summary>Optional .wav played instead of the built-in sound.</summary>
     public string? SoundFile { get; set; }
     /// <summary>Volume of the sound, 5–100 %.</summary>
     public int SoundVolumePct { get; set; } = 80;

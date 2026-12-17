@@ -28,8 +28,9 @@ internal static class CubeSound
         }
     }
 
-    /// <summary>Plays the user's .wav, or the beep; returns a note for the log when the .wav could not be used as is.</summary>
-    public static string? Play(string? wavFile, int volumePct)
+    /// <summary>Plays the user's .wav, or the built-in sound in <paramref name="style"/> (KitSounds); returns a note for
+    /// the log when the .wav could not be used as is.</summary>
+    public static string? Play(string? wavFile, string? style, int volumePct)
     {
         string? note = null;
         byte[]? wav = null;
@@ -41,7 +42,7 @@ internal static class CubeSound
                 switch (WavVolume.Scale(wav, volumePct))
                 {
                     case WavVolume.ScaleResult.NotWav:
-                        note = $"sound file is not a WAV file, using the beep: {wavFile}";
+                        note = $"sound file is not a WAV file, using the built-in sound: {wavFile}";
                         wav = null;
                         break;
                     case WavVolume.ScaleResult.UnsupportedFormat:
@@ -51,12 +52,12 @@ internal static class CubeSound
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                note = $"sound file not readable ({ex.Message}), using the beep";
+                note = $"sound file not readable ({ex.Message}), using the built-in sound";
             }
         }
         if (wav is not null && Start(wav)) return note;
-        if (wav is not null) note = $"sound file not playable, using the beep: {wavFile}";
-        if (!Start(WavVolume.Beep(volumePct))) note = (note is null ? "" : note + "; ") + "no sound output device";
+        if (wav is not null) note = $"sound file not playable, using the built-in sound: {wavFile}";
+        if (!Start(KitSounds.Wav(KitSounds.Known(style, RadarSettings.DefaultSoundStyle), KitSounds.Cue.Found, volumePct))) note = (note is null ? "" : note + "; ") + "no sound output device";
         return note;
     }
 

@@ -156,9 +156,10 @@ Open them with `Ctrl+Shift+F11` (also in the game), with "Settings" on the radar
 the top right of the mini radar. Changes take effect at once and are saved. While the window is open, the mini radar
 stays visible so you can move and zoom it.
 
-- **Sound for a new cube:** "Play a sound" on/off, "Test", "Volume" (you hear the sound when you change it) and
-  optionally your own `.wav` file instead of the default beep ("Browse …", "Default beep"). In the Windows volume
-  mixer the sound is listed under the Daeva Kit.
+- **Sound for a new cube:** "Play a sound" on/off, "Test", "Sound" (Soft chime, Marimba, Water drop, Plucked
+  string or the old Classic beep; you hear it when you pick it), "Volume" (you hear the sound when you change it) and
+  optionally your own `.wav` file instead ("Browse …", "Use the built-in sound"). In the Windows volume mixer the
+  sound is listed under the Daeva Kit.
 - **Hiding cubes:** "Hide automatically", after how many minutes without news a cube disappears by itself (never, 5,
   10, 20, 30 min; default 10), and "Show hidden cubes again" (see [Hiding cubes](#hiding-cubes)).
 - **Enemies:** "Show enemies with faction and PvP rank" on/off, "Own faction" (Automatic (own character) / Elyos /

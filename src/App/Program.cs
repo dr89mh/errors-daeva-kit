@@ -93,12 +93,37 @@ internal static class Program
                 // development: the Ambush helper's box as a picture (no window)
                 Console();
                 return args.Length < 2 ? Usage() : AmbushPreview.Run(args[1..]);
+            case "sounds":
+                // the built-in sounds as .wav files, to listen to them outside the kit
+                Console();
+                return args.Length < 2 ? Usage() : ExportSounds(args[1], args.Length > 3 && args[2] == "--volume" && int.TryParse(args[3], out var v) ? v : 60);
             case "report-preview":
                 // development: the "Report a problem" dialog as a picture (nothing is sent)
                 return args.Length < 2 ? Usage() : ProblemReport.Preview(args[1]);
             default:
                 return Usage();
         }
+    }
+
+    /// <summary><c>DaevaKit sounds &lt;folder&gt; [--volume 60]</c>: every built-in sound as a .wav.</summary>
+    private static int ExportSounds(string folder, int volumePct)
+    {
+        Directory.CreateDirectory(folder);
+        var cues = new[]
+        {
+            (CubeRadar.Core.Audio.KitSounds.Cue.Found, "new cube"),
+            (CubeRadar.Core.Audio.KitSounds.Cue.Warn, "Bloodlust warning"),
+            (CubeRadar.Core.Audio.KitSounds.Cue.Low, "5 Insignia"),
+        };
+        var styles = CubeRadar.Core.Audio.KitSounds.Styles;
+        for (var i = 0; i < styles.Count; i++)
+            foreach (var (cue, what) in cues)
+            {
+                var file = Path.Combine(folder, $"{i + 1} {styles[i].Name} - {what}.wav");
+                File.WriteAllBytes(file, CubeRadar.Core.Audio.KitSounds.Wav(styles[i].Id, cue, volumePct));
+                System.Console.WriteLine(file);
+            }
+        return 0;
     }
 
     private static void Console()
@@ -126,6 +151,7 @@ internal static class Program
               DaevaKit meter …                          commands of the DPS meter (report, analysis, preview …)
               DaevaKit ansager …                        commands of the raid announcer (analyze, preview, check …)
               DaevaKit radar …                          commands of the cube radar (dump, census, devices …)
+              DaevaKit sounds <folder> [--volume 60]    the built-in sounds (radar, Ambush helper) as .wav files
               DaevaKit shared                           admin: problem reports and DPS test results members shared
                                                         (collect them first with: DaevaKit ansager collect)
             """);

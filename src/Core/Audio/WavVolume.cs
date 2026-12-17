@@ -37,7 +37,13 @@ public static class WavVolume
             }
         }
 
-        var data = samples.Count * 2;
+        return FromSamples(samples.ToArray());
+    }
+
+    /// <summary>16-bit mono samples at <see cref="SampleRate"/> as a WAV file.</summary>
+    public static byte[] FromSamples(short[] samples)
+    {
+        var data = samples.Length * 2;
         var wav = new byte[44 + data];
         var s = wav.AsSpan();
         "RIFF"u8.CopyTo(s);
@@ -52,7 +58,7 @@ public static class WavVolume
         BinaryPrimitives.WriteInt16LittleEndian(s[34..], 16);
         "data"u8.CopyTo(s[36..]);
         BinaryPrimitives.WriteInt32LittleEndian(s[40..], data);
-        for (var i = 0; i < samples.Count; i++) BinaryPrimitives.WriteInt16LittleEndian(s[(44 + 2 * i)..], samples[i]);
+        for (var i = 0; i < samples.Length; i++) BinaryPrimitives.WriteInt16LittleEndian(s[(44 + 2 * i)..], samples[i]);
         return wav;
     }
 

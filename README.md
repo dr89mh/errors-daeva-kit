@@ -125,7 +125,9 @@ most, and every Ambush sets all of them back to 7 s. Let them run out and they a
 
 - **Bloodlust:** three diamonds for the stacks, a bar with the time left (green, yellow, then red) and the
   seconds. The thin line in the bar is where the sound comes.
-- **The sound:** a short rising double tick shortly before the stacks run out, once per run-out: press Ambush then.
+- **The sound:** a short rising double note shortly before the stacks run out, once per run-out: press Ambush then.
+  **Sound** in the menu picks how it sounds (Marimba at first; Soft chime, Water drop, Plucked string, or the old
+  Classic beep). `DaevaKit sounds <folder>` writes all built-in sounds as .wav files to listen to.
   **How early** (1 to 3 s, 1.5 s at first) and **Volume** in its menu.
 - **Insignia:** five diamonds for your Insignia stacks (15 s each), **full** at five. **Lower sound at 5 Insignia**
   (off at first) gives a low tone when they are full.
