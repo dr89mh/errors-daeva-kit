@@ -21,9 +21,9 @@ off. It only reads the game's network traffic (SharpPcap/Npcap). It never writes
 
 - Needs the .NET 10 SDK. If `dotnet --list-sdks` shows no 10.x, another dotnet comes first in PATH.
 - Build: `dotnet build src/App/DaevaKit.csproj`. Tests: `dotnet test tests/CubeRadar.Tests` (about 400, seconds).
-- The UI has no unit tests. Dev commands render it as pictures without a window: `DaevaKit ambush-preview <png>`,
-  `buffs-window-preview`, `bar-preview`, `party-preview`, `combat-preview`, `checklist-preview`, `report-preview`,
-  and `meter preview`.
+- The UI has no unit tests. Dev commands render it as pictures without a window: `DaevaKit hub-preview <png>` (the
+  kit window), `ambush-preview`, `buffs-window-preview`, `bar-preview`, `party-preview`, `combat-preview`,
+  `checklist-preview`, `report-preview`, and `meter preview`.
   `DaevaKit menus` lists the menus of switched-off modules. `DaevaKit` without arguments shows all commands.
 - `DaevaKit replay <file.pcapng> [--speed N] [--only meter,ansager,…]` plays a recording through the modules. Replays
   and window tests can write the modules' settings in `%APPDATA%`: back those files up first.

@@ -80,6 +80,10 @@ internal static class Program
                 // development: the frames of the animated logo in the window header as a picture
                 Console();
                 return args.Length < 2 ? Usage() : KitStyle.LogoPicture(args[1]);
+            case "hub-preview":
+                // development: the kit window with made-up states as a picture (no window on the screen)
+                Console();
+                return args.Length < 2 ? Usage() : HubForm.Picture(args[1], args[2..]);
             case "bar-preview":
                 Console();
                 return args.Length < 2 ? Usage() : QuickBar.Picture(args[1], args.Contains("--upright"), args.Contains("--icons"));

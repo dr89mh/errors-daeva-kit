@@ -18,7 +18,7 @@ namespace DaevaKit;
 /// The kit: one capture (or replay) whose packets go to every switched-on module, the tray icon, the kit window and the
 /// updater. Modules are started and stopped on the UI thread; the capture thread only calls the running ones.
 /// </summary>
-internal sealed class KitApp : ApplicationContext, IKitHost, IBarHost
+internal sealed class KitApp : ApplicationContext, IKitHost, IHubHost
 {
     /// <summary>Held while the live kit runs: one at a time, and the update installer waits for it.</summary>
     public const string LiveMutex = "ErrorsDaevaKit.Live";

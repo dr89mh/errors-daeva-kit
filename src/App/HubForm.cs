@@ -7,13 +7,42 @@ using DpsMeter.App;
 
 namespace DaevaKit;
 
+/// <summary>What the kit window needs of the kit: the kit itself, or a stand-in for pictures.</summary>
+internal interface IHubHost : IBarHost
+{
+    bool Connected { get; }
+    bool CaptureProblem { get; }
+    string CaptureStatus { get; }
+    double PingMs { get; }
+    bool Autostart { get; }
+    void SetAutostart(bool on);
+    bool CanUpdate { get; }
+    bool AutoUpdate { get; }
+    void SetAutoUpdate(bool on);
+    string UpdateText { get; }
+    void UpdateClicked();
+    void RefreshHub();
+    void FillOverlayMenu(ToolStripItemCollection items);
+
+    /// <summary>The state line of a module's card.</summary>
+    string StatusOf(IKitModule m) => m.Status;
+
+    /// <summary>The buttons on a module's card (only asked while it runs).</summary>
+    IReadOnlyList<KitAction> ActionsOf(IKitModule m) => m.Actions;
+}
+
 /// <summary>
 /// The kit window: connection state at the top, one card per module with a switch, its state and its most used
-/// actions, the kit's options at the bottom. Closing it only hides it; the kit keeps running in the notification area.
+/// actions, the kit's options at the bottom. The cards stand side by side, as many as fit (two in the default width).
+/// Closing it only hides it; the kit keeps running in the notification area.
 /// </summary>
 internal sealed class HubForm : Form
 {
-    private readonly KitApp _kit;
+    /// <summary>The narrowest card (96 dpi); a narrower window has one card per row.</summary>
+    private const int MinCardWidth = 380;
+    private const int Gap = 10;
+
+    private readonly IHubHost _kit;
     private readonly IKitModule[] _modules;
     private readonly KitSettings _settings;
     private readonly HeaderPanel _header;
@@ -21,7 +50,11 @@ internal sealed class HubForm : Form
     private readonly FlowLayoutPanel _footer;
     private readonly List<ModuleCard> _cards = new();
 
-    public HubForm(KitApp kit, IKitModule[] modules, KitSettings settings)
+    /// <summary>For pictures: the window stays where it is put (off every screen) and does not play the logo.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool OffScreen { get; init; }
+
+    public HubForm(IHubHost kit, IKitModule[] modules, KitSettings settings)
     {
         _kit = kit;
         _modules = modules;
@@ -33,7 +66,7 @@ internal sealed class HubForm : Form
         Font = Theme.Ui(9.5f);
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(D(660), D(640));
+        ClientSize = new Size(D(860), D(640));
         MinimumSize = new Size(D(560), D(420));
         DoubleBuffered = true;
 
@@ -61,7 +94,7 @@ internal sealed class HubForm : Form
         // tall enough for all cards (the switched-on ones are taller), but not taller than the screen
         RefreshCards();
         var width = _body.ClientSize.Width - _body.Padding.Horizontal;
-        var cards = _cards.Sum(c => c.PreferredHeight(width) + D(10)) + _body.Padding.Vertical;
+        var cards = Rows(width, out _).Sum(r => r.Height + D(Gap)) + _body.Padding.Vertical;
         var footer = _footer.GetPreferredSize(new Size(ClientSize.Width, 0)).Height;
         var area = Screen.FromPoint(Location).WorkingArea;
         var frame = Height - ClientSize.Height;
@@ -71,10 +104,18 @@ internal sealed class HubForm : Form
 
     private void PlaceWindow()
     {
+        if (OffScreen) return;
         var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
         var center = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
         var p = _settings.HubX is { } x && _settings.HubY is { } y ? new Point(x, y) : center;
-        Location = Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(new Rectangle(p, new Size(200, 100)))) ? p : center;
+        if (Screen.AllScreens.FirstOrDefault(s => s.WorkingArea.IntersectsWith(new Rectangle(p, new Size(200, 100)))) is not { } screen)
+        {
+            Location = center;
+            return;
+        }
+        // the whole window on that screen (it got wider with the cards side by side)
+        var a = screen.WorkingArea;
+        Location = new Point(Math.Max(a.Left, Math.Min(p.X, a.Right - Width)), Math.Max(a.Top, Math.Min(p.Y, a.Bottom - Height)));
     }
 
     public void SaveBounds()
@@ -102,14 +143,34 @@ internal sealed class HubForm : Form
         RefreshCards();
     }
 
+    /// <summary>The cards in rows of as many as fit in <paramref name="width"/>; a row is as high as its highest card.</summary>
+    private List<(List<ModuleCard> Cards, int Height)> Rows(int width, out int cardWidth)
+    {
+        var columns = Math.Clamp((width + D(Gap)) / (D(MinCardWidth) + D(Gap)), 1, Math.Max(1, _cards.Count));
+        cardWidth = (width - (columns - 1) * D(Gap)) / columns;
+        var rows = new List<(List<ModuleCard>, int)>();
+        for (var i = 0; i < _cards.Count; i += columns)
+        {
+            var row = _cards.Skip(i).Take(columns).ToList();
+            var w = cardWidth;
+            rows.Add((row, row.Max(c => c.PreferredHeight(w))));
+        }
+        return rows;
+    }
+
     private void LayoutCards()
     {
         var y = _body.Padding.Top - _body.VerticalScroll.Value;
         var width = _body.ClientSize.Width - _body.Padding.Horizontal;
-        foreach (var card in _cards)
+        foreach (var (row, height) in Rows(width, out var cardWidth))
         {
-            card.SetBounds(_body.Padding.Left, y, width, card.PreferredHeight(width));
-            y += card.Height + D(10);
+            var x = _body.Padding.Left;
+            foreach (var card in row)
+            {
+                card.SetBounds(x, y, cardWidth, height);
+                x += cardWidth + D(Gap);
+            }
+            y += height + D(Gap);
         }
     }
 
@@ -248,21 +309,105 @@ internal sealed class HubForm : Form
     protected override void OnVisibleChanged(EventArgs e)
     {
         base.OnVisibleChanged(e);
-        if (Visible) _header.PlayIntro();
+        if (Visible && !OffScreen) _header.PlayIntro();
+    }
+
+    /// <summary><c>DaevaKit hub-preview &lt;png&gt; [--width 860] [--on meter,ansager,…|all|none]</c>: the kit window
+    /// as a picture, with made-up states (off every screen; nothing is switched or saved).</summary>
+    public static int Picture(string png, string[] args)
+    {
+        string? Arg(string name) => Array.IndexOf(args, name) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+        var settings = new KitSettings();
+        var modules = KitApp.PreviewModules(settings);
+        var ids = (Arg("--on") ?? "meter,ansager,chars,party,ambush") switch
+        {
+            "all" => modules.Select(m => m.Id).ToHashSet(),
+            "none" => [],
+            var list => list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(),
+        };
+        var host = new PictureHost(modules.Where(m => ids.Contains(m.Id)).ToHashSet());
+        using var hub = new HubForm(host, modules, settings) { OffScreen = true, ShowInTaskbar = false, Location = new Point(-5000, 0) };
+        if (int.TryParse(Arg("--width"), out var width)) hub.ClientSize = new Size(hub.D(width), hub.ClientSize.Height);
+        hub.Show();
+        Application.DoEvents();
+        hub.RefreshCards();
+        Application.DoEvents();
+        using var bmp = new Bitmap(hub.Width, hub.Height);
+        hub.DrawToBitmap(bmp, new Rectangle(Point.Empty, hub.Size));
+        bmp.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+        Console.WriteLine($"picture: {png} ({hub.Width}x{hub.Height}, client {hub.ClientSize.Width}x{hub.ClientSize.Height})");
+        hub.Hide();
+        return 0;
+    }
+
+    /// <summary>The kit as the picture shows it: made-up, anonymous states, buttons as the modules have them.</summary>
+    private sealed class PictureHost(HashSet<IKitModule> on) : IHubHost
+    {
+        public bool Live => true;
+        public bool Connected => true;
+        public bool CaptureProblem => false;
+        public string CaptureStatus => "connected (Ethernet)";
+        public double PingMs => 38;
+        public bool Autostart => false;
+        public bool CanUpdate => true;
+        public bool AutoUpdate => true;
+        public string UpdateText => "Check for updates";
+        public bool IsRunning(IKitModule m) => on.Contains(m);
+        public void SetEnabled(IKitModule m, bool value) { }
+        public void SetAutostart(bool value) { }
+        public void SetAutoUpdate(bool value) { }
+        public void UpdateClicked() { }
+        public void RefreshHub() { }
+        public void ShowHub() { }
+        public void Exit() { }
+        public void ReportProblem(IWin32Window? owner = null) { }
+        public void FillBarMenu(ToolStripItemCollection items) { }
+        public void FillUpdateMenu(ToolStripItemCollection items) { }
+        public void FillOverlayMenu(ToolStripItemCollection items) { }
+
+        public string StatusOf(IKitModule m) => !on.Contains(m) ? m.Status : m.Id switch
+        {
+            "meter" => "Last fight: 4:12 · 8 players · 41.2k DPS",
+            "ansager" => "ready",
+            "radar" => "2 cubes in sight · 5 listed · 0 enemies",
+            "ping" => "38 ms",
+            "chars" => "4 characters · 1 about to go to waste · weekly reset in 2d 14h",
+            "party" => "party of 4",
+            "combat" => "on",
+            "ambush" => "Bloodlust 3/3 · 5.2 s (+1)",
+            _ => "on",
+        };
+
+        public IReadOnlyList<KitAction> ActionsOf(IKitModule m)
+        {
+            static KitAction A(string label) => new(label, () => { });
+            return m.Id switch
+            {
+                "meter" => [A("Hide meter"), A("Raid analysis"), A("History & bests")],
+                "ansager" => [A("Test callout"), A("Move overlay"), A("Mute")],
+                "radar" => [A("Settings"), A("Overlay on/off"), A("Hide nearest cube")],
+                "ping" => [A("Lock in place"), A("Reset position")],
+                "chars" => [A("Open the checklist"), A("Hide the overlay")],
+                "party" => [A("Lock in place"), A("Reset position")],
+                "combat" => [A("Lock in place"), A("Show a test")],
+                "ambush" => [A("Buffs to watch …"), A("Show a test"), A("Lock in place")],
+                _ => [],
+            };
+        }
     }
 
     /// <summary>Icon, name, version and what the kit sees of the game. The logo plays the guild's animated logo once
     /// when the window opens, and again on a click on it.</summary>
     private sealed class HeaderPanel : Control
     {
-        private readonly KitApp _kit;
+        private readonly IHubHost _kit;
         private readonly Font _title = Theme.Ui(15f, FontStyle.Bold);
         private readonly Font _text = Theme.Ui(9.5f);
         private readonly System.Windows.Forms.Timer _introTimer = new() { Interval = KitStyle.IntroFrameMs / 2 };
         private readonly System.Diagnostics.Stopwatch _introClock = new();
         private int _frame = -1; // frame of the animated logo; -1 = the still logo
 
-        public HeaderPanel(KitApp kit)
+        public HeaderPanel(IHubHost kit)
         {
             _kit = kit;
             DoubleBuffered = true;
@@ -340,39 +485,47 @@ internal sealed class HubForm : Form
     }
 }
 
-/// <summary>One module: icon, name, description, state, switch; while on its action buttons and the ⋯ menu.</summary>
+/// <summary>One module: icon, name, switch and the ⋯ menu in a row, a short description (all of it on the mouse),
+/// the state; while on its action buttons.</summary>
 internal sealed class ModuleCard : Panel
 {
+    /// <summary>The description is cut after this many lines; the whole text is in the tooltip.</summary>
+    private const int DescriptionLines = 2;
+
     private readonly IKitModule _module;
-    private readonly KitApp _kit;
+    private readonly IHubHost _kit;
     private readonly PictureBox _icon;
     private readonly Label _name, _description, _status;
     private readonly ToggleSwitch _switch;
     private readonly FlowLayoutPanel _actions;
     private readonly Button _more;
     private readonly ContextMenuStrip _menu = Theme.Menu();
+    private readonly ToolTip _tip = new() { InitialDelay = 400, AutoPopDelay = 30_000 };
+    private (int Width, string Text) _cut = (-1, "");
     private string _actionKey = "";
     private readonly bool _ready; // WinForms lays out already while the constructor sets Padding
 
-    public ModuleCard(IKitModule module, KitApp kit)
+    public ModuleCard(IKitModule module, IHubHost kit)
     {
         _module = module;
         _kit = kit;
         DoubleBuffered = true;
         BackColor = Theme.Panel;
-        Padding = new Padding(D(14), D(12), D(14), D(12));
-        _icon = new PictureBox { Image = module.Icon, SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(D(44), D(44)), BackColor = Color.Transparent };
-        _name = new Label { Text = module.Name, Font = Theme.Ui(12f, FontStyle.Bold), ForeColor = Theme.Text, AutoSize = false, UseMnemonic = false };
-        _description = new Label { Text = module.Description, ForeColor = Theme.Dim, AutoSize = false, UseMnemonic = false };
+        Padding = new Padding(D(12), D(10), D(12), D(10));
+        _icon = new PictureBox { Image = module.Icon, SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(D(36), D(36)), BackColor = Color.Transparent };
+        _name = new Label { Text = module.Name, Font = Theme.Ui(11f, FontStyle.Bold), ForeColor = Theme.Text, AutoSize = false, UseMnemonic = false };
+        _description = new Label { ForeColor = Theme.Dim, AutoSize = false, UseMnemonic = false };
         _status = new Label { ForeColor = Theme.Faint, AutoSize = false, AutoEllipsis = true, UseMnemonic = false };
-        _switch = new ToggleSwitch { Size = new Size(D(48), D(26)) };
+        _switch = new ToggleSwitch { Size = new Size(D(46), D(24)) };
         _switch.Toggled += on => _kit.SetEnabled(_module, on);
         _actions = new FlowLayoutPanel { AutoSize = false, WrapContents = true, BackColor = Theme.Panel, Margin = Padding.Empty };
         _more = new Button
         {
-            Text = "⋯", FlatStyle = FlatStyle.Flat, BackColor = Theme.Header, ForeColor = Theme.Text, Size = new Size(D(36), D(28)),
+            Text = "⋯", FlatStyle = FlatStyle.Flat, BackColor = Theme.Header, ForeColor = Theme.Text, Size = new Size(D(34), D(26)),
             Cursor = Cursors.Hand, UseMnemonic = false,
         };
+        foreach (Control c in new Control[] { _icon, _name, _description }) _tip.SetToolTip(c, module.Description);
+        _description.FontChanged += (_, _) => _cut = (-1, "");
         _more.FlatAppearance.BorderColor = Theme.Line;
         _more.FlatAppearance.MouseOverBackColor = Theme.Hover;
         _more.Click += (_, _) =>
@@ -389,19 +542,52 @@ internal sealed class ModuleCard : Panel
     /// <summary>Pixels at 96 dpi → pixels on this screen.</summary>
     private int D(int px) => (int)Math.Round(px * DeviceDpi / 96f);
 
-    private int TextLeft => Padding.Left + D(44) + D(14);
+    private int TextLeft => Padding.Left + D(36) + D(12);
 
-    private int DescriptionHeight(int width) =>
-        TextRenderer.MeasureText(_description.Text, _description.Font, new Size(Math.Max(D(100), width), 0),
-            TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+    /// <summary>Top of the description: below the name and below the switch, so it can use the whole width.</summary>
+    private int DescriptionTop => Padding.Top + Math.Max(_name.Font.Height + D(4), D(2) + _switch.Height + D(4));
 
-    /// <summary>The height the card needs at this width (the description wraps, the buttons may wrap).</summary>
+    private const TextFormatFlags Wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
+
+    /// <summary>The description as it fits in <see cref="DescriptionLines"/> lines of this width, cut with "…".</summary>
+    private string DescriptionText(int width)
+    {
+        width = Math.Max(D(100), width);
+        if (_cut.Width == width) return _cut.Text;
+        var font = _description.Font;
+        int Height(string s) => TextRenderer.MeasureText(s, font, new Size(width, 0), Wrap).Height;
+        var full = _module.Description;
+        var max = Height(string.Join("\n", Enumerable.Repeat("X", DescriptionLines)));
+        var text = full;
+        if (Height(full) > max)
+        {
+            // the most words that fit together with the "…"
+            var words = full.Split(' ');
+            int lo = 0, hi = words.Length - 1;
+            while (lo < hi)
+            {
+                var mid = (lo + hi + 1) / 2;
+                if (Height(Cut(words, mid)) <= max) lo = mid;
+                else hi = mid - 1;
+            }
+            text = Cut(words, lo);
+        }
+        _cut = (width, text);
+        return text;
+
+        static string Cut(string[] words, int count) => string.Join(' ', words.Take(count)).TrimEnd(' ', ',', ';', ':', '–', '-', '.') + " …";
+    }
+
+    private int DescriptionHeight(int width) => TextRenderer.MeasureText(DescriptionText(width), _description.Font,
+        new Size(Math.Max(D(100), width), 0), Wrap).Height;
+
+    /// <summary>The height the card needs at this width (the description wraps up to two lines, the buttons may wrap).</summary>
     public int PreferredHeight(int width)
     {
         var text = width - Padding.Right - TextLeft;
-        var h = Padding.Top + _name.Font.Height + D(4) + DescriptionHeight(text - D(60)) + D(4) + _status.Font.Height + D(3);
-        if (_switch.Checked && _actions.Controls.Count > 0) h += D(8) + ActionsHeight(text);
-        return Math.Max(h + Padding.Bottom, Padding.Vertical + D(52));
+        var h = DescriptionTop + DescriptionHeight(text) + D(2) + _status.Font.Height + D(3);
+        if (_switch.Checked && _actions.Controls.Count > 0) h += D(6) + ActionsHeight(text);
+        return Math.Max(h + Padding.Bottom, Padding.Vertical + D(44));
     }
 
     private int ActionsHeight(int width)
@@ -433,14 +619,16 @@ internal sealed class ModuleCard : Panel
         _icon.Location = new Point(Padding.Left, Padding.Top + D(2));
         _switch.Location = new Point(right - _switch.Width, Padding.Top + D(2));
         // the settings (⋯) next to the switch, also while the module is off
-        _more.Location = new Point(_switch.Left - _more.Width - D(10), Padding.Top + D(1));
-        _name.SetBounds(left, Padding.Top, _more.Left - left - D(10), _name.Font.Height + D(4));
-        var text = right - D(60) - left;
-        _description.SetBounds(left, _name.Bottom, text, DescriptionHeight(text));
-        _status.SetBounds(left, _description.Bottom + D(4), right - left, _status.Font.Height + D(3));
+        _more.Location = new Point(_switch.Left - _more.Width - D(8), Padding.Top + D(1));
+        _name.SetBounds(left, Padding.Top + D(2), _more.Left - left - D(8), _name.Font.Height + D(4));
+        var text = right - left;
+        var description = DescriptionText(text);
+        if (_description.Text != description) _description.Text = description;
+        _description.SetBounds(left, DescriptionTop, text, DescriptionHeight(text));
+        _status.SetBounds(left, _description.Bottom + D(2), right - left, _status.Font.Height + D(3));
         var on = _switch.Checked && _actions.Controls.Count > 0;
         _actions.Visible = on;
-        if (on) _actions.SetBounds(left, _status.Bottom + D(8), right - left, ActionsHeight(right - left));
+        if (on) _actions.SetBounds(left, _status.Bottom + D(6), right - left, ActionsHeight(right - left));
     }
 
     public void RefreshState()
@@ -451,11 +639,11 @@ internal sealed class ModuleCard : Panel
             _switch.SetChecked(on);
             PerformLayout();
         }
-        var status = _module.Status;
+        var status = _kit.StatusOf(_module);
         if (_status.Text != status) _status.Text = status;
         _status.ForeColor = on ? (_module.Busy ? KitStyle.RedText : Theme.Text) : Theme.Faint;
 
-        var actions = on ? _module.Actions : [];
+        var actions = on ? _kit.ActionsOf(_module) : [];
         var key = string.Join("|", actions.Select(a => a.Label));
         if (key == _actionKey) return;
         _actionKey = key;
@@ -467,7 +655,7 @@ internal sealed class ModuleCard : Panel
             var b = new Button
             {
                 Text = a.Label, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Theme.Header, ForeColor = Theme.Text,
-                Margin = new Padding(0, 0, D(8), D(6)), Padding = new Padding(D(4), 0, D(4), 0), MinimumSize = new Size(0, D(28)),
+                Margin = new Padding(0, 0, D(6), D(6)), Padding = new Padding(D(3), 0, D(3), 0), MinimumSize = new Size(0, D(26)),
                 Cursor = Cursors.Hand, UseMnemonic = false,
             };
             b.FlatAppearance.BorderColor = Theme.Line;
@@ -520,6 +708,7 @@ internal sealed class ModuleCard : Panel
         if (disposing)
         {
             _menu.Dispose();
+            _tip.Dispose();
             _name.Font.Dispose();
         }
         base.Dispose(disposing);
