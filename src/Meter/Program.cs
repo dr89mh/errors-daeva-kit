@@ -47,6 +47,9 @@ internal static class Program
             case "skillprobe":
                 Console();
                 return SkillProbeCommand.Run(args[1..], System.Console.Out);
+            case "stackprobe":
+                Console();
+                return StackProbeCommand.Run(args[1..], System.Console.Out);
             case "wipeprobe":
                 Console();
                 return WipeProbeCommand.Run(args[1..], System.Console.Out);

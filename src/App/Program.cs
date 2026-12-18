@@ -94,9 +94,13 @@ internal static class Program
                 Console();
                 return args.Length < 3 ? Usage() : PartyPreview.Run(args[1..]);
             case "ambush-preview":
-                // development: the Ambush helper's box as a picture (no window)
+                // development: the buff alerts' box as a picture (no window)
                 Console();
                 return args.Length < 2 ? Usage() : AmbushPreview.Run(args[1..]);
+            case "buffs-window-preview":
+                // development: the "Buffs to watch" window as a picture (no window on the screen, nothing saved)
+                Console();
+                return args.Length < 2 ? Usage() : BuffAlertsPreview.Window(args[1..]);
             case "sounds":
                 // the built-in sounds as .wav files, to listen to them outside the kit
                 Console();
@@ -154,7 +158,7 @@ internal static class Program
               DaevaKit meter …                          commands of the DPS meter (report, analysis, preview …)
               DaevaKit ansager …                        commands of the raid announcer (analyze, preview, check …)
               DaevaKit radar …                          commands of the cube radar (dump, census, devices …)
-              DaevaKit sounds <folder> [--volume 60]    the built-in sounds (radar, Ambush helper) as .wav files
+              DaevaKit sounds <folder> [--volume 60]    the built-in sounds (radar, buff alerts) as .wav files
               DaevaKit shared                           admin: problem reports and DPS test results members shared
                                                         (collect them first with: DaevaKit ansager collect)
             """);

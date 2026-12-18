@@ -13,6 +13,9 @@ internal static class KitPaths
 
     public static string ErrorLog => Path.Combine(Root, "errors.log");
 
+    /// <summary>The own buffs the kit has seen per class (the list in "Buffs to watch").</summary>
+    public static string BuffsSeen => Path.Combine(Root, "buffs-seen.json");
+
     /// <summary>The first test builds used German file names; take those files over once.</summary>
     public static void MoveOldFiles() =>
         KitFiles.MoveOld(Root, ("einstellungen.json", "settings.json"), ("fehler.log", "errors.log"));
@@ -75,7 +78,8 @@ internal sealed class KitSettings
     /// <summary>The user's own colours by kind ("crit" → "#FF9624"); a kind not in it has the kit's colour.</summary>
     public Dictionary<string, string> CombatColors { get; set; } = new();
 
-    /// <summary>The Ambush helper (Assassin): its box, the warning sound before Bloodlust runs out and how early.</summary>
+    /// <summary>The buff alerts (once the Ambush helper; the names stay for the settings file): its box and the warning sound.
+    /// AmbushLeadMs: how early for Bloodlust until the Assassin's list is saved.</summary>
     public int? AmbushX { get; set; }
     public int? AmbushY { get; set; }
     public bool AmbushLocked { get; set; }
@@ -86,6 +90,9 @@ internal sealed class KitSettings
     public string AmbushSoundStyle { get; set; } = DaevaKit.AmbushSound.DefaultStyle;
     /// <summary>Show the box only in fights (own skills in the last 30 s), not the whole time.</summary>
     public bool AmbushOnlyFights { get; set; } = true;
+    /// <summary>Buff alerts: the buffs in the box per class id (11..19); a class not in here has the suggestions
+    /// (BuffPresets). AmbushLeadMs is Bloodlust's lead until the Assassin's list is saved.</summary>
+    public Dictionary<int, List<DpsMeter.Meter.WatchedBuff>>? BuffWatches { get; set; }
 
     /// <summary>The other group of the force in a box of its own, with its own place.</summary>
     public bool PartyForceApart { get; set; }

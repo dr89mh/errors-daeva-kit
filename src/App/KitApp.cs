@@ -145,10 +145,11 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IBarHost
         _replay = replay;
         _ui.CreateControl();
         _clock = new ReplayClock(live: replay is null);
+        _buffs.LoadSeen(KitPaths.BuffsSeen);
         var meter = new MeterModule();
         _modules = [meter, new RaidAnsager.App.AnsagerModule(), new RadarModule(), new PingModule(settings),
             new ChecklistModule(), new PartyModule(settings, _party), new CombatTextModule(settings, () => meter.Engine),
-            new AmbushModule(settings, _ambush)];
+            new BuffAlertsModule(settings, _buffs)];
 
         // the kit's own look at the traffic: is the game connected, and the ping
         _session = new DumpSession(OpcodeBook.Empty, new DumpOptions { WriteHeartbeats = false }, jsonlPath: null);
@@ -161,14 +162,14 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IBarHost
             if (kind == Frame.Zone && body.Length >= 4) _zone = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(body);
             if (CatchUpBuffer.Wants(kind)) _catchUp.OnFrame(kind, meta.Opcode, body, flow.TimeMs);
             if (PartyTracker.Wants(kind)) _party.OnFrame(kind, body, flow.TimeMs);
-            if (AmbushTracker.Wants(kind))
+            if (BuffTracker.Wants(kind))
             {
-                _ambushEvents.Clear();
-                CombatDecoder.Decode(meta.Opcode, body, flow.TimeMs, _ambushEvents);
-                foreach (var e in _ambushEvents) _ambush.OnEvent(e);
+                _buffEvents.Clear();
+                CombatDecoder.Decode(meta.Opcode, body, flow.TimeMs, _buffEvents);
+                foreach (var e in _buffEvents) _buffs.OnEvent(e);
             }
             else if (kind == Frame.Heartbeat && body.Length == 8)
-                _ambush.OnServerTime(System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(body), flow.TimeMs);
+                _buffs.OnServerTime(System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(body), flow.TimeMs);
             if (kind is Frame.SelfInfo or Frame.CombatPower)
             {
                 OnCharacter(kind, body);
@@ -448,7 +449,7 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IBarHost
         var meter = new MeterModule();
         return [meter, new RaidAnsager.App.AnsagerModule(), new RadarModule(), new PingModule(settings), new ChecklistModule(),
             new PartyModule(settings, new PartyTracker()), new CombatTextModule(settings, () => meter.Engine),
-            new AmbushModule(settings, new AmbushTracker())];
+            new BuffAlertsModule(settings, new BuffTracker())];
     }
 
     public bool IsRunning(IKitModule m)
@@ -553,11 +554,11 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IBarHost
     /// <summary>The user's party and force (the party list), kept the whole time like the counters.</summary>
     private readonly PartyTracker _party = new();
 
-    /// <summary>The Assassin's Bloodlust (the Ambush helper), kept the whole time like the party.</summary>
-    private readonly AmbushTracker _ambush = new();
+    /// <summary>The own buffs and their stacks (the buff alerts), kept the whole time like the party.</summary>
+    private readonly BuffTracker _buffs = new();
 
-    /// <summary>Events of one frame for <see cref="_ambush"/> (capture thread only).</summary>
-    private readonly List<GameEvent> _ambushEvents = new();
+    /// <summary>Events of one frame for <see cref="_buffs"/> (capture thread only).</summary>
+    private readonly List<GameEvent> _buffEvents = new();
 
     public KitCounters? Counters => _counters.Current;
 
@@ -913,6 +914,8 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IBarHost
         _hub.SaveBounds();
         _bar.Hide();
         _settings.Save();
+        // the own buffs seen (Buff alerts), also while that module is off; a replay does not count
+        if (_replay is null && _buffs.TakeSeenChanged()) _buffs.SaveSeen(KitPaths.BuffsSeen);
         _tray.Visible = false;
         base.ExitThreadCore();
     }

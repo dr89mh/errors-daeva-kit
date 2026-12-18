@@ -16,7 +16,7 @@ capture.
 | **Character tracker** | Your characters as cards, like in the Shugo app: Odyle energy, tickets and entries straight from the game, what is about to go to waste, what is left to do today and this week. The card of the character you play sits on top of the game (see below). Keeps track in the background, also while switched off |
 | **Party list** | Your party on top of the game: class, name, HP and mana of everyone, who is dead and for how long, who is not in your instance; in a raid also the other group of the force (see below) |
 | **Damage numbers** | Your hits as numbers popping up over the game, clearer than the game's own: one number per skill with its icon, your biggest hits with a flash, heals and damage taken beside them (see below) |
-| **Ambush helper** | For Assassins: your Bloodlust stacks with the time left, and a short sound just before Bloodlust runs out. It only shows and warns, you press Ambush yourself (see below) |
+| **Buff alerts** | Your own buffs and stacks with the time left – Bloodlust for Assassins, Judgment for Templars, or any own buff you pick – and a short sound just before one runs out. It only shows and warns, you press the skills yourself (see below) |
 | **Ping** | A small box with your ping to the game server, always on top |
 
 At the first start the DPS meter and the raid announcer are on, the other modules are off.
@@ -116,27 +116,33 @@ At the first start the DPS meter and the raid announcer are on, the other module
   the hex value (`#FF9624`), with a live preview; **Default** puts one back, another button all of them.
 - It takes the hits from the DPS meter's reading of the game, so it works with the meter window on or off.
 
-### Ambush helper
+### Buff alerts
 
-![The Ambush helper: normal, about to run out, before the first Ambush, no stacks](docs/ambush-helper.png)
+![Buff alerts: an Assassin in a raid, a Templar, a Ranger about to lose Arrow Scattershot, a Chanter, a class with nothing picked](docs/buff-alerts.png)
 
-For the Assassin since season 2: every Ambush (and Savage Fang) gives a stack of **Bloodlust** for 7 s, three at
-most, and every Ambush sets all of them back to 7 s. Let them run out and they are gone.
+Until 1.0.35 this was the Assassin's **Ambush helper**. Now every class can pick the buffs and stacks it keeps up.
 
-- **Bloodlust:** three diamonds for the stacks, a bar with the time left (green, yellow, then red) and the
+- **The box:** one line per buff: its stacks as diamonds, a bar with the time left (green, yellow, then red) and the
   seconds. The thin line in the bar is where the sound comes.
-- **The sound:** a short rising double note shortly before the stacks run out, once per run-out: press Ambush then.
-  **Sound** in the menu picks how it sounds (Marimba at first; Soft chime, Water drop, Plucked string, or the old
-  Classic beep). `DaevaKit sounds <folder>` writes all built-in sounds as .wav files to listen to.
-  **How early** (1 to 3 s, 1.5 s at first) and **Volume** in its menu.
-- No Insignia: they stack so fast that the box does not need to show them. Their uptime is in the DPS meter
-  (your row → **Buffs received**).
-- The kit only reads what the game sends about your own character. **It never presses a key** – Ambush stays yours.
-  The game sends nothing about Ambush's cooldown, so the box shows none; your hotbar has it.
-- It shows only for an Assassin, only while Aion 2 is in front, and with **Only in fights (and 30 s after)** (on at
-  first) only while you use skills. Drag it with the mouse; **Locked in place (click-through)**, **Reset position** and
-  **Show a test** (nine seconds of made-up stacks, with the sound) in its menu (**⋯** on its card, or right-click it).
-- It keeps track in the background, also while switched off.
+- **Picked from the start** (found in the season 2 raids): Assassin **Bloodlust** (3 stacks, 7 s), Templar **Judgment**
+  (4 stacks, 3 s), Ranger **Arrow Scattershot** (10 stacks, 5 s), Chanter **Spinning Strike** (3 stacks, 30 s), Cleric
+  **Radiant Benediction** (10 s). The other classes start with nothing picked.
+- **Buffs to watch …** (in its menu, or on its card) lists, per class, every buff of your own the kit has seen in a
+  fight, with its stacks, how long it lasts and how often you had it. Tick the ones you want in the box, and per buff
+  whether it sounds and how early (0.5 to 5 s). **Back to the suggestions** undoes your list for that class. The list
+  is kept in `%APPDATA%\DaevaKit\buffs-seen.json` and grows while you play, also with the box switched off.
+- **The sound:** a short rising double note shortly before a stack runs out, once per run-out. **Sound** in the menu
+  picks how it sounds (Marimba at first; Soft chime, Water drop, Plucked string, or the old Classic beep);
+  `DaevaKit sounds <folder>` writes all built-in sounds as .wav files to listen to. **Volume** in the menu.
+- Insignia (Assassin) is in the list, but not picked: they stack so fast that few need to watch them. Their uptime is
+  in the DPS meter (your row → **Buffs received**).
+- The kit only reads what the game sends about your own character. **It never presses a key.** The game sends nothing
+  about cooldowns or charges of most skills, so the box shows none; your hotbar has them.
+- It shows only while Aion 2 is in front, and with **Only in fights (and 30 s after)** (on at first) only while you use
+  skills. Drag it with the mouse; **Locked in place (click-through)**, **Reset position** and **Show a test** (nine
+  seconds of made-up stacks, with the sound) in its menu (**⋯** on its card, or right-click it).
+
+![Buffs to watch: an Assassin's own buffs seen in a raid](docs/buff-alerts-window.png)
 
 ## Install
 
@@ -173,8 +179,8 @@ Closing the window does not end the kit; use **Exit the kit** or **Exit** in the
 
 ### Overlays
 
-What all overlays share (meter, announcer, radar, ping, quick bar, character card, party list, damage numbers, Ambush
-helper), under **Overlays ▾** in the kit
+What all overlays share (meter, announcer, radar, ping, quick bar, character card, party list, damage numbers, buff
+alerts), under **Overlays ▾** in the kit
 window and in the tray menu:
 
 - **Snap to the screen edges and to each other** (on): while you drag an overlay, it snaps to the screen's edges and to

@@ -23,6 +23,8 @@ public readonly record struct AmbushView(bool Known, int Stacks, int MaxStacks, 
 /// sends nothing about Ambush's cooldown or charges, so the helper shows none. Insignia (130000011 on the user, 15 s
 /// each, five at most, all used up by Insignia Explosion without an end frame; KR 문양) is only counted by the meter
 /// (Buffs received): the helper showed it until 17.12.26, but it stacks so fast that nobody needs to watch it.
+/// Since 18.12.26 the kit's box (the buff alerts) uses <see cref="BuffTracker"/> for every own buff; this one is kept for
+/// <c>skillprobe --ambush</c> and its tests (both share <see cref="BuffStacks"/>).
 /// </summary>
 public sealed class AmbushTracker
 {
@@ -43,12 +45,8 @@ public sealed class AmbushTracker
     private uint _self;
     private bool _known;
     /// <summary>Bloodlust up now, per instance (game time, ms).</summary>
-    private readonly Dictionary<uint, Span> _intent = new();
-
-    /// <summary>One stack: its first start, its last refresh and its end.</summary>
-    private readonly record struct Span(long First, long Refresh, long End);
+    private readonly BuffStacks _intent = new();
     private long _lastCast;
-    private long _warnedEnd;
     /// <summary>The server's clock, from the heartbeat.</summary>
     private readonly ServerClock _clock = new();
 
@@ -91,7 +89,7 @@ public sealed class AmbushTracker
                     break;
                 case BuffEvent b when IsIntent(b, _self):
                     _known = true;
-                    Land(_intent, b, _clock);
+                    _intent.Land(b, _clock);
                     break;
                 case BuffEndEvent x when x.Target == _self && _self != 0:
                     if (x.Buff == IntentBuff || x.Buff / 100_000 == BloodlustFamily) _intent.Clear();
@@ -99,56 +97,19 @@ public sealed class AmbushTracker
             }
     }
 
-    /// <summary>A stack landed or was refreshed. Its end comes with it in server time (always 7 s after a refresh for
-    /// Bloodlust); with the heartbeat's clock that is exact. The game's duration counts from the stack's first start (a
-    /// refresh after 5.85 s of a 7 s stack says 12,851 ms): without the heartbeat the end is the first start plus it, which
-    /// is wrong for a stack that started before the kit (16.12.: 8 s too long after a start of the kit in the game).</summary>
-    private static void Land(Dictionary<uint, Span> stacks, BuffEvent b, ServerClock clock)
-    {
-        if (clock.ToCapture(b.Expiry) is { } at)
-        {
-            if (at > b.TimeMs - 1_000 && at - b.TimeMs <= b.DurationMs + 1_000)
-            {
-                stacks[b.Stack] = new Span(b.TimeMs, b.TimeMs, Math.Max(at, b.TimeMs + 1));
-                return;
-            }
-        }
-        var first = stacks.TryGetValue(b.Stack, out var was) && was.End > b.TimeMs ? was.First : b.TimeMs;
-        var end = first + b.DurationMs;
-        if (end <= b.TimeMs) (first, end) = (b.TimeMs, b.TimeMs + b.DurationMs); // not the stack we knew
-        stacks[b.Stack] = new Span(first, b.TimeMs, end);
-    }
-
     public AmbushView View(long now)
     {
         lock (_gate)
         {
-            Prune(now);
-            var stacks = Math.Min(_intent.Count, MaxStacks);
-            var next = _intent.Values.OrderBy(v => v.End).FirstOrDefault();
-            return new AmbushView(_known, stacks, MaxStacks, stacks > 0 ? next.End - now : 0, stacks > 0 ? next.End - next.Refresh : 0,
-                _lastCast);
+            var s = _intent.View(now, MaxStacks);
+            return new AmbushView(_known, s.Stacks, MaxStacks, s.RemainMs, s.DurationMs, _lastCast);
         }
-    }
-
-    private void Prune(long now)
-    {
-        foreach (var key in _intent.Where(kv => kv.Value.End <= now).Select(kv => kv.Key).ToList()) _intent.Remove(key);
     }
 
     /// <summary>True once per run-out when Bloodlust has <paramref name="leadMs"/> or less left (the warning sound).
     /// A stack that lasts hardly longer than the lead gives none (it would sound right after the press).</summary>
     public bool TakeWarning(long now, long leadMs)
     {
-        lock (_gate)
-        {
-            Prune(now);
-            var due = _intent.Values.Where(v => v.End - now <= leadMs && v.End - v.Refresh >= leadMs + 500)
-                .Select(v => v.End).DefaultIfEmpty(0).Max();
-            // stacks of one press end within a few ms of each other (16.12.: 851.591 and 851.592): one sound for them
-            if (due == 0 || due <= _warnedEnd + 500) return false;
-            _warnedEnd = due;
-            return true;
-        }
+        lock (_gate) return _intent.TakeWarning(now, leadMs);
     }
 }
