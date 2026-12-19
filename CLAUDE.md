@@ -1,8 +1,9 @@
 # Errors Daeva Kit
 
 A Windows app for the guild Error in Aion 2 (Global): DPS meter, raid announcer, cube radar, ping, character tracker,
-party list, damage numbers and the buff alerts (once the Ambush helper), each a module that can be switched on and
-off. It only reads the game's network traffic (SharpPcap/Npcap). It never writes to the game and never presses keys.
+party list, damage numbers, the buff alerts (once the Ambush helper) and the skill cooldowns, each a module that can be
+switched on and off. It only reads the game's network traffic (SharpPcap/Npcap). It never writes to the game and never
+presses keys.
 
 ## Layout
 
@@ -20,10 +21,11 @@ off. It only reads the game's network traffic (SharpPcap/Npcap). It never writes
 ## Build and test
 
 - Needs the .NET 10 SDK. If `dotnet --list-sdks` shows no 10.x, another dotnet comes first in PATH.
-- Build: `dotnet build src/App/DaevaKit.csproj`. Tests: `dotnet test tests/CubeRadar.Tests` (about 400, seconds).
+- Build: `dotnet build src/App/DaevaKit.csproj`. Tests: `dotnet test tests/CubeRadar.Tests` (about 430, seconds).
 - The UI has no unit tests. Dev commands render it as pictures without a window: `DaevaKit hub-preview <png>` (the
   kit window), `ambush-preview`, `buffs-window-preview`, `bar-preview`, `party-preview`, `combat-preview`,
-  `checklist-preview`, `report-preview`, and `meter preview`.
+  `checklist-preview`, `report-preview`, `cooldowns-preview` (`--pcap <pcap> --at <s>`: the icons at a moment),
+  `cooldowns-window-preview`, and `meter preview`.
   `DaevaKit menus` lists the menus of switched-off modules. `DaevaKit` without arguments shows all commands.
 - `DaevaKit replay <file.pcapng> [--speed N] [--only meter,ansager,…]` plays a recording through the modules. Replays
   and window tests can write the modules' settings in `%APPDATA%`: back those files up first.
@@ -36,7 +38,8 @@ off. It only reads the game's network traffic (SharpPcap/Npcap). It never writes
    - `DaevaKit meter report <pcap> --diag` (also `--deaths`, `--buffs` when those changed)
    - `DaevaKit ansager analyze <pcap>`
    - `DaevaKit meter skillprobe <pcap> --ambush` (Bloodlust); `DaevaKit ambush-preview <png> --pcap <pcap> --at <s>` (the
-     box at a moment); `DaevaKit meter stackprobe <pcap…>` lists every class's own buffs and stacks
+     box at a moment); `DaevaKit meter stackprobe <pcap…>` lists every class's own buffs and stacks;
+     `DaevaKit meter cdprobe <pcap…> [--trace <family>] [--casts]` the skill cooldowns and uses as the icons see them
 3. Overlays: compare a rendered picture or a live screenshot with the recording, not only the numbers.
 
 ## Rules

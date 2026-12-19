@@ -146,10 +146,11 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IHubHost
         _ui.CreateControl();
         _clock = new ReplayClock(live: replay is null);
         _buffs.LoadSeen(KitPaths.BuffsSeen);
+        _cooldowns.LoadSeen(KitPaths.CooldownsSeen);
         var meter = new MeterModule();
         _modules = [meter, new RaidAnsager.App.AnsagerModule(), new RadarModule(), new PingModule(settings),
             new ChecklistModule(), new PartyModule(settings, _party), new CombatTextModule(settings, () => meter.Engine),
-            new BuffAlertsModule(settings, _buffs)];
+            new BuffAlertsModule(settings, _buffs), new CooldownsModule(settings, _cooldowns)];
 
         // the kit's own look at the traffic: is the game connected, and the ping
         _session = new DumpSession(OpcodeBook.Empty, new DumpOptions { WriteHeartbeats = false }, jsonlPath: null);
@@ -162,14 +163,23 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IHubHost
             if (kind == Frame.Zone && body.Length >= 4) _zone = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(body);
             if (CatchUpBuffer.Wants(kind)) _catchUp.OnFrame(kind, meta.Opcode, body, flow.TimeMs);
             if (PartyTracker.Wants(kind)) _party.OnFrame(kind, body, flow.TimeMs);
-            if (BuffTracker.Wants(kind))
+            var buffs = BuffTracker.Wants(kind);
+            if (buffs || CooldownTracker.Wants(kind))
             {
                 _buffEvents.Clear();
                 CombatDecoder.Decode(meta.Opcode, body, flow.TimeMs, _buffEvents);
-                foreach (var e in _buffEvents) _buffs.OnEvent(e);
+                foreach (var e in _buffEvents)
+                {
+                    if (buffs) _buffs.OnEvent(e);
+                    _cooldowns.OnEvent(e);
+                }
             }
             else if (kind == Frame.Heartbeat && body.Length == 8)
                 _buffs.OnServerTime(System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(body), flow.TimeMs);
+            else if (kind == Frame.Cooldowns && DpsMeter.Meter.Cooldowns.TryRead(body, out var cooldowns))
+                _cooldowns.OnCooldowns(cooldowns, flow.TimeMs);
+            else if (kind == Frame.Charges && DpsMeter.Meter.Charges.TryRead(body, out var charges))
+                _cooldowns.OnCharges(charges, flow.TimeMs);
             if (kind is Frame.SelfInfo or Frame.CombatPower)
             {
                 OnCharacter(kind, body);
@@ -449,7 +459,7 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IHubHost
         var meter = new MeterModule();
         return [meter, new RaidAnsager.App.AnsagerModule(), new RadarModule(), new PingModule(settings), new ChecklistModule(),
             new PartyModule(settings, new PartyTracker()), new CombatTextModule(settings, () => meter.Engine),
-            new BuffAlertsModule(settings, new BuffTracker())];
+            new BuffAlertsModule(settings, new BuffTracker()), new CooldownsModule(settings, new CooldownTracker())];
     }
 
     public bool IsRunning(IKitModule m)
@@ -557,7 +567,10 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IHubHost
     /// <summary>The own buffs and their stacks (the buff alerts), kept the whole time like the party.</summary>
     private readonly BuffTracker _buffs = new();
 
-    /// <summary>Events of one frame for <see cref="_buffs"/> (capture thread only).</summary>
+    /// <summary>The own skills' cooldowns and uses (the cooldown icons), kept the whole time like the buffs.</summary>
+    private readonly CooldownTracker _cooldowns = new();
+
+    /// <summary>Events of one frame for <see cref="_buffs"/> and <see cref="_cooldowns"/> (capture thread only).</summary>
     private readonly List<GameEvent> _buffEvents = new();
 
     public KitCounters? Counters => _counters.Current;
@@ -916,6 +929,7 @@ internal sealed class KitApp : ApplicationContext, IKitHost, IHubHost
         _settings.Save();
         // the own buffs seen (Buff alerts), also while that module is off; a replay does not count
         if (_replay is null && _buffs.TakeSeenChanged()) _buffs.SaveSeen(KitPaths.BuffsSeen);
+        if (_replay is null && _cooldowns.TakeSeenChanged()) _cooldowns.SaveSeen(KitPaths.CooldownsSeen);
         _tray.Visible = false;
         base.ExitThreadCore();
     }

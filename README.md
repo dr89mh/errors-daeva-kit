@@ -1,7 +1,7 @@
 # Errors Daeva Kit
 
 One program for the Aion 2 tools of the guild **Error**. It bundles a DPS meter, a raid announcer, a cube radar, a
-character tracker, a party list, damage numbers and a ping display. You switch every module on and off on its own; all of them read the game traffic through **one** shared
+character tracker, a party list, damage numbers, buff alerts, skill cooldowns and a ping display. You switch every module on and off on its own; all of them read the game traffic through **one** shared
 capture.
 
 ![The kit window](docs/kit.png)
@@ -17,6 +17,7 @@ capture.
 | **Party list** | Your party on top of the game: class, name, HP and mana of everyone, who is dead and for how long, who is not in your instance; in a raid also the other group of the force (see below) |
 | **Damage numbers** | Your hits as numbers popping up over the game, clearer than the game's own: one number per skill with its icon, your biggest hits with a flash, heals and damage taken beside them (see below) |
 | **Buff alerts** | Your own buffs and stacks with the time left – Bloodlust for Assassins, Judgment for Templars, or any own buff you pick – and a short sound just before one runs out. It only shows and warns, you press the skills yourself (see below) |
+| **Skill cooldowns** | An icon for every skill you pick, each placed where you like: the time until it is back and the uses left (Ambush 3), exactly as the game sends them, and a short sound when it is ready again if you like (see below) |
 | **Ping** | A small box with your ping to the game server, always on top |
 
 At the first start the DPS meter and the raid announcer are on, the other modules are off.
@@ -136,13 +137,38 @@ Until 1.0.35 this was the Assassin's **Ambush helper**. Now every class can pick
   `DaevaKit sounds <folder>` writes all built-in sounds as .wav files to listen to. **Volume** in the menu.
 - Insignia (Assassin) is in the list, but not picked: they stack so fast that few need to watch them. Their uptime is
   in the DPS meter (your row → **Buffs received**).
-- The kit only reads what the game sends about your own character. **It never presses a key.** The game sends nothing
-  about cooldowns or charges of most skills, so the box shows none; your hotbar has them.
+- The kit only reads what the game sends about your own character. **It never presses a key.** Cooldowns and uses of
+  your skills are a module of their own: **Skill cooldowns** (below).
 - It shows only while Aion 2 is in front, and with **Only in fights (and 30 s after)** (on at first) only while you use
   skills. Drag it with the mouse; **Locked in place (click-through)**, **Reset position** and **Show a test** (nine
   seconds of made-up stacks, with the sound) in its menu (**⋯** on its card, or right-click it).
 
 ![Buffs to watch: an Assassin's own buffs seen in a raid](docs/buff-alerts-window.png)
+
+### Skill cooldowns
+
+![Skill cooldowns: Ambush with one of three uses ready, Shadowstrike, Triniel's Dagger, Illusive Clone, Heart Gore with four of five, Evasion Stance ready](docs/cooldowns.png)
+
+- **One icon per skill**, each a small window of its own: drag it anywhere while the icons are unlocked (dashed frame),
+  then **Locked in place (click-through)** in its menu (right-click an icon). **Put the icons back in a row** brings them
+  back to the middle of the screen; the overlay layouts (Ctrl+Alt+F1–F3) keep their places too.
+- **What it shows:** a dark sweep for the time left with the seconds in the middle, and for skills with several uses
+  ("consecutive uses": Ambush 3, Heart Gore 5) the uses ready in the corner (red at 0). A short glow when a use is back.
+- **Exact times:** the game sends the cooldown with every cast of your own, already with your cooldown reduction (and
+  the shorter one while a buff cuts cooldowns). It also says when a hit takes time off, a skill resets another one or a
+  use comes back. The icons count down between those messages, nothing else is guessed.
+- **Skills to track …** (in its menu, or on its card) lists every active skill of a class; the ones you used come first,
+  with their uses and cooldown. Tick the skills you want an icon for, and **Sound** for the ones that should sound when
+  they are ready again. What the kit saw is kept per character in `%APPDATA%\DaevaKit\cooldowns-seen.json`, also while
+  the icons are switched off.
+- **Ready sound:** a short note when the last use of a ticked skill comes back. **Ready sound** in the menu picks how it
+  sounds (the kit's sound styles), how loud and how early (when the skill is back, or 0.5, 1 or 2 s before).
+- **Icon size** (Small to Huge), **Only in fights (and 30 s after)** (on at first), **Hide an icon while its skill is
+  ready** and **Show a test** (twelve seconds of made-up cooldowns, to place the icons without the game) in its menu.
+- Until you use a skill after the kit started, its icon shows it ready, with the uses seen before.
+- It only reads what the game sends about your own character. **It never presses a key.**
+
+![Skills to track: an Assassin's skills after a raid](docs/cooldowns-window.png)
 
 ## Install
 
@@ -296,7 +322,7 @@ The admin collects all of it with `DaevaKit ansager collect` and sees the shares
 
 ```
 DaevaKit                                  start (window, quick bar and icon in the notification area)
-DaevaKit replay <file.pcapng> [--speed 4] [--from S] [--only meter,ansager,radar,ping,chars,party,combat]
+DaevaKit replay <file.pcapng> [--speed 4] [--from S] [--only meter,ansager,radar,ping,chars,party,combat,cooldowns]
                                           play a recording in the switched-on modules
 DaevaKit party-preview <file.pcapng> <out.png> [--at S] [--every S] [--numbers] [--apart] [--anon]
                                           the party list S seconds into a recording, as text and picture

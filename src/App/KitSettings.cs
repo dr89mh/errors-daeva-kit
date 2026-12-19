@@ -15,6 +15,8 @@ internal static class KitPaths
 
     /// <summary>The own buffs the kit has seen per class (the list in "Buffs to watch").</summary>
     public static string BuffsSeen => Path.Combine(Root, "buffs-seen.json");
+    /// <summary>The own skills the cooldown icons have seen (uses, cooldown), per character.</summary>
+    public static string CooldownsSeen => Path.Combine(Root, "cooldowns-seen.json");
 
     /// <summary>The first test builds used German file names; take those files over once.</summary>
     public static void MoveOldFiles() =>
@@ -93,6 +95,17 @@ internal sealed class KitSettings
     /// <summary>Buff alerts: the buffs in the box per class id (11..19); a class not in here has the suggestions
     /// (BuffPresets). AmbushLeadMs is Bloodlust's lead until the Assassin's list is saved.</summary>
     public Dictionary<int, List<DpsMeter.Meter.WatchedBuff>>? BuffWatches { get; set; }
+
+    /// <summary>Skill cooldowns: the icons per class id (11..19) with their places, their size, lock and when they show;
+    /// the sound when a skill is ready again (the skills with a sound are ticked in its list), and how early.</summary>
+    public Dictionary<int, List<CooldownWatch>>? CooldownWatches { get; set; }
+    public int CooldownSize { get; set; } = 52;
+    public bool CooldownLocked { get; set; }
+    public bool CooldownOnlyFights { get; set; } = true;
+    public bool CooldownHideReady { get; set; }
+    public string CooldownSoundStyle { get; set; } = "chime";
+    public int CooldownVolume { get; set; } = 60;
+    public int CooldownSoundLeadMs { get; set; }
 
     /// <summary>The other group of the force in a box of its own, with its own place.</summary>
     public bool PartyForceApart { get; set; }

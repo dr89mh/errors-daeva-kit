@@ -102,6 +102,13 @@ public sealed class GameData
     /// <summary>Dungeons, raids and other instances (the open world has 4-digit zone ids).</summary>
     public static bool IsInstance(uint zone) => zone >= 100_000;
 
+    /// <summary>The active skills of a class (11..19) with an English name: their families (13060000), skill numbers 1 to
+    /// 69 (70 and up are passives).</summary>
+    public IReadOnlyList<(uint Family, string Name)> ClassSkills(int cls) =>
+        _skillNames["en"].Where(kv => kv.Key / 1_000_000 == cls && kv.Key % 10_000 == 0 && kv.Key / 10_000 % 100 is >= 1 and < 70 &&
+                                      kv.Value.Length > 0)
+            .OrderBy(kv => kv.Key).Select(kv => (kv.Key, kv.Value)).ToList();
+
     /// <summary>Name of a skill code: the code itself, its family (class skills: last four digits cleared), then the
     /// variant's base (last digit cleared).</summary>
     public string? SkillName(uint code)

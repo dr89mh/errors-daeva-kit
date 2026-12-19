@@ -105,6 +105,14 @@ internal static class Program
                 // development: the "Buffs to watch" window as a picture (no window on the screen, nothing saved)
                 Console();
                 return args.Length < 2 ? Usage() : BuffAlertsPreview.Window(args[1..]);
+            case "cooldowns-preview":
+                // development: the cooldown icons as a picture (no window)
+                Console();
+                return args.Length < 2 ? Usage() : CooldownsPreview.Run(args[1..]);
+            case "cooldowns-window-preview":
+                // development: the "Skills to track" window as a picture (no window on the screen, nothing saved)
+                Console();
+                return args.Length < 2 ? Usage() : CooldownsWindowPreview.Run(args[1..]);
             case "sounds":
                 // the built-in sounds as .wav files, to listen to them outside the kit
                 Console();
@@ -150,7 +158,7 @@ internal static class Program
         System.Console.WriteLine($"""
             Errors Daeva Kit {Version}
               DaevaKit                                  start (window, quick bar and icon in the notification area)
-              DaevaKit replay <file.pcapng> [--speed 4] [--from S] [--only meter,ansager,radar,ping,chars,party,combat]
+              DaevaKit replay <file.pcapng> [--speed 4] [--from S] [--only meter,ansager,radar,ping,chars,party,combat,cooldowns]
                                                         play a recording in the switched-on modules (for testing)
               DaevaKit party-preview <file.pcapng> <out.png> [--at S] [--every S] [--numbers] [--apart] [--anon]
                                                         the party list S seconds into a recording, as text and picture

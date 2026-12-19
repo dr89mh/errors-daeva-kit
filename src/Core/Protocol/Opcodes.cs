@@ -28,8 +28,10 @@ public enum Frame : byte
     /// (<c>0A 96</c>), left (<c>2D 96</c>, <c>22 96</c>), its status (<c>2C 96</c>) and the end of the force (<c>0C 96</c>).</summary>
     PartyList, PartyMember, PartyMemberInfo, PartyLeft, PartyStatus,
     ForceMember, ForceJoined, ForceLeft, ForcePartyLeft, ForceStatus, ForceEnded,
-    /// <summary>The game changed the cooldowns of the user's own skills (<c>47 38</c>; read by the skill probe).</summary>
+    /// <summary>The game changed the cooldowns of the user's own skills (<c>47 38</c>; the cooldown icons).</summary>
     Cooldowns,
+    /// <summary>The uses ready of an own skill with several (<c>22 38</c>; the cooldown icons).</summary>
+    Charges,
 }
 
 /// <summary>Opcode of every frame (wire bytes "04 38" = 0x0438), one table for all modules. Built in from

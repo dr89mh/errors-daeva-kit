@@ -50,6 +50,9 @@ internal static class Program
             case "stackprobe":
                 Console();
                 return StackProbeCommand.Run(args[1..], System.Console.Out);
+            case "cdprobe":
+                Console();
+                return CooldownProbeCommand.Run(args[1..], System.Console.Out);
             case "wipeprobe":
                 Console();
                 return WipeProbeCommand.Run(args[1..], System.Console.Out);

@@ -39,6 +39,20 @@ public sealed record CastEvent(long TimeMs, uint Actor, uint Skill, uint Target)
     /// <summary>Set off by the game, not by a key press: a kind 0 cast with a follow-up code (not ending in 0: a mantra
     /// pulsing every second, a proc, the next hit of a skill) or of a passive (skill number 70 and up).</summary>
     public bool Auto => Kind == 0 && (Skill % 10 != 0 || Skill / 10_000 % 100 >= 70);
+
+    /// <summary>The cooldown the server starts with this cast, after the character's cooldown reduction (ms; 0 none or
+    /// unread). For a skill with charges the time for one charge is <see cref="RechargeMs"/>.</summary>
+    public uint CooldownMs { get; init; }
+
+    /// <summary>Charges left after this cast; -1 when the frame does not say (a skill without charges).</summary>
+    public int Charges { get; init; } = -1;
+
+    /// <summary>The time one charge takes to come back (ms; 0 when the frame does not say).</summary>
+    public uint RechargeMs { get; init; }
+
+    /// <summary>The frame read to its end, so <see cref="CooldownMs"/>, <see cref="Charges"/> and
+    /// <see cref="RechargeMs"/> are the server's.</summary>
+    public bool Full { get; init; }
 }
 
 [Flags]
@@ -181,7 +195,46 @@ public static class CombatDecoder
             !Wire.TryU32(b, ref o, out var skill) || !Wire.TryU8(b, ref o, out _) || !Wire.TryU8(b, ref o, out var kind) ||
             !Wire.TryVarint(b, ref o, out var target)) return;
         if (actor == 0 || actor > MaxEntity || skill == 0 || skill > 299_999_999) return;
-        output.Add(new CastEvent(t, actor, skill, target) { Kind = kind });
+        var cast = new CastEvent(t, actor, skill, target) { Kind = kind };
+        output.Add(CastTail(b, cast) ?? cast);
+    }
+
+    /// <summary>
+    /// The whole cast frame: actor varint, flags u8 (below 0x40), skill u32, u8, [u8 if flags &amp; 1], kind u8 (below 4),
+    /// target varint, [u32 if kind &amp; 1], u32, [x y z if kind &amp; 2], varint, u8, [varint if flags &amp; 2], cooldown
+    /// varint, [charges u8 if flags &amp; 4], [recharge varint if flags &amp; 8], [bool if flags &amp; 0x10], [count, then
+    /// varint + 12 bytes each, if flags &amp; 0x20]. Null when the frame does not read to its end this way.
+    /// </summary>
+    private static CastEvent? CastTail(ReadOnlySpan<byte> b, CastEvent cast)
+    {
+        var o = 0;
+        if (!Wire.TryVarint(b, ref o, out _) || !Wire.TryU8(b, ref o, out var flags) || flags >= 0x40 ||
+            !Wire.TryU32(b, ref o, out _) || !Wire.TryU8(b, ref o, out _)) return null;
+        if ((flags & 1) != 0 && !Wire.TryU8(b, ref o, out _)) return null;
+        if (!Wire.TryU8(b, ref o, out var kind) || kind >= 4 || !Wire.TryVarint(b, ref o, out _)) return null;
+        if ((kind & 1) != 0 && !Wire.TryU32(b, ref o, out _)) return null;
+        if (!Wire.TryU32(b, ref o, out _)) return null;
+        if ((kind & 2) != 0) { o += 12; if (o > b.Length) return null; }
+        if (!Wire.TryVarint(b, ref o, out _) || !Wire.TryU8(b, ref o, out _)) return null;
+        if ((flags & 2) != 0 && !Wire.TryVarint(b, ref o, out _)) return null;
+        if (!Wire.TryVarint(b, ref o, out var cooldown)) return null;
+        var charges = -1;
+        if ((flags & 4) != 0) { if (!Wire.TryU8(b, ref o, out var c)) return null; charges = c; }
+        uint recharge = 0;
+        if ((flags & 8) != 0 && !Wire.TryVarint(b, ref o, out recharge)) return null;
+        if ((flags & 0x10) != 0 && !Wire.TryU8(b, ref o, out _)) return null;
+        if ((flags & 0x20) != 0)
+        {
+            if (!Wire.TryVarint(b, ref o, out var n) || n > 64) return null;
+            for (var i = 0; i < n; i++)
+            {
+                if (!Wire.TryVarint(b, ref o, out _)) return null;
+                o += 12;
+                if (o > b.Length) return null;
+            }
+        }
+        if (o != b.Length || cooldown > 600_000 || recharge > 600_000) return null;
+        return cast with { CooldownMs = cooldown, Charges = charges, RechargeMs = recharge, Full = true };
     }
 
     /// <summary>

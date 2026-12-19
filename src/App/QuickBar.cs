@@ -32,6 +32,7 @@ internal sealed class QuickBar : Form
     {
         ["meter"] = "DPS", ["ansager"] = "Announcer", ["radar"] = "Radar", ["ping"] = "Ping", ["chars"] = "Chars",
         ["party"] = "Party", ["combat"] = "Numbers", ["ambush"] = "Buffs",
+        ["cooldowns"] = "CDs",
     };
 
     private readonly IBarHost _kit;
