@@ -325,7 +325,7 @@ public sealed class WatchedBuff
 }
 
 /// <summary>A buff worth watching for a class, found in the recordings of season 2 (raids of 17.12.26, the Assassin's
-/// dummy of 16.12.26).</summary>
+/// dummy of 16.12.26) and in a Gladiator's list of seen buffs (Furor, 20.12.26; the game data calls it Ruinous Blow).</summary>
 public sealed record BuffPreset(int Class, uint Buff, string Name, int MaxStacks, long DurationMs, int LeadMs, string Note);
 
 /// <summary>The suggestions per class and the names of the effects whose game-data name is wrong. Classes without a
@@ -335,6 +335,7 @@ public static class BuffPresets
     public static readonly IReadOnlyList<BuffPreset> All =
     [
         new(13, AmbushTracker.IntentBuff, "Bloodlust", 3, 7_000, 1_500, "a stack from Ambush or Savage Fang; Ambush refreshes all"),
+        new(11, 111000071, "Furor", 2, 10_000, 1_500, "up to two stacks from Ruinous Blow"),
         new(12, 122400301, "Judgment", 4, 3_000, 1_000, "four stacks, refreshed together by your hits"),
         new(14, 143300271, "Arrow Scattershot", 10, 5_000, 1_500, "up to ten stacks, refreshed together by your arrows"),
         new(18, 182900071, "Spinning Strike", 3, 30_000, 3_000, "each stack runs out on its own"),

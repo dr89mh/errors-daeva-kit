@@ -176,7 +176,10 @@ public class BuffAlertTests
         var w = Assert.Single(BuffPresets.WatchesFor(13, null, 2_000));
         Assert.Equal((AmbushTracker.IntentBuff, "Bloodlust", 3, 2_000), (w.Buff, w.Name, w.MaxStacks, w.LeadMs));
         Assert.Equal(Judgment, Assert.Single(BuffPresets.WatchesFor(12, null, 1_500)).Buff);
-        Assert.Empty(BuffPresets.WatchesFor(11, null, 1_500)); // Gladiator: no season 2 recording yet
+        var furor = Assert.Single(BuffPresets.WatchesFor(11, null, 1_500)); // Gladiator: from a guild member's seen list
+        Assert.Equal((111000071u, "Furor", 2), (furor.Buff, furor.Name, furor.MaxStacks));
+        Assert.Equal("Furor", BuffPresets.NameOf(111000071, _ => "Ruinous Blow"));
+        Assert.Empty(BuffPresets.WatchesFor(15, null, 1_500)); // Sorcerer: nothing found yet
         // a saved list wins, also an empty one
         var saved = new Dictionary<int, List<WatchedBuff>> { [13] = [], [12] = [new() { Buff = GaleArrow }] };
         Assert.Empty(BuffPresets.WatchesFor(13, saved, 1_500));

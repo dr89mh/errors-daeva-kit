@@ -125,9 +125,9 @@ Until 1.0.35 this was the Assassin's **Ambush helper**. Now every class can pick
 
 - **The box:** one line per buff: its stacks as diamonds, a bar with the time left (green, yellow, then red) and the
   seconds. The thin line in the bar is where the sound comes.
-- **Picked from the start** (found in the season 2 raids): Assassin **Bloodlust** (3 stacks, 7 s), Templar **Judgment**
-  (4 stacks, 3 s), Ranger **Arrow Scattershot** (10 stacks, 5 s), Chanter **Spinning Strike** (3 stacks, 30 s), Cleric
-  **Radiant Benediction** (10 s). The other classes start with nothing picked.
+- **Picked from the start** (found in season 2): Assassin **Bloodlust** (3 stacks, 7 s), Gladiator **Furor** (2 stacks,
+  10 s), Templar **Judgment** (4 stacks, 3 s), Ranger **Arrow Scattershot** (10 stacks, 5 s), Chanter **Spinning
+  Strike** (3 stacks, 30 s), Cleric **Radiant Benediction** (10 s). The other classes start with nothing picked.
 - **Buffs to watch …** (in its menu, or on its card) lists, per class, every buff of your own the kit has seen in a
   fight, with its stacks, how long it lasts and how often you had it. Tick the ones you want in the box, and per buff
   whether it sounds and how early (0.5 to 5 s). **Back to the suggestions** undoes your list for that class. The list
